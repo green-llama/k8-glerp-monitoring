@@ -1,0 +1,24 @@
+{{- if and .Values.digest.enabled .Values.digest.velero }}
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: {{ .Release.Name }}-velero
+  namespace: {{ .Values.namespace }}
+  labels:
+    {{- include "glerp-monitoring.labels" . | nindent 4 }}
+    {{- include "glerp-monitoring.prometheusRuleLabels" . | nindent 4 }}
+spec:
+  namespaceSelector:
+    matchNames: [velero]
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: velero
+      component: velero
+  podMetricsEndpoints:
+    - port: http-monitoring
+      path: /metrics
+      interval: 60s
+      relabelings:
+        - targetLabel: job
+          replacement: velero
+{{- end }}

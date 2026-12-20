@@ -1,0 +1,37 @@
+{{- if .Values.digest.enabled }}
+# Lets Rancher Monitoring's kube-state-metrics read when backups last ran.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: {{ .Release.Name }}-backup-metrics
+  labels:
+    {{- include "glerp-monitoring.labels" . | nindent 4 }}
+rules:
+  - apiGroups: ["k3s.cattle.io"]
+    resources: ["etcdsnapshotfiles"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["velero.io"]
+    resources: ["schedules"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["resources.cattle.io"]
+    resources: ["backups"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["apiextensions.k8s.io"]
+    resources: ["customresourcedefinitions"]
+    verbs: ["get", "list", "watch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: {{ .Release.Name }}-backup-metrics
+  labels:
+    {{- include "glerp-monitoring.labels" . | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: {{ .Release.Name }}-backup-metrics
+subjects:
+  - kind: ServiceAccount
+    name: rancher-monitoring-kube-state-metrics
+    namespace: {{ .Values.prometheusNamespace }}
+{{- end }}

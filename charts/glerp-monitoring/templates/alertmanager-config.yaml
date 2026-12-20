@@ -27,6 +27,26 @@ spec:
     groupInterval: 5m
     repeatInterval: 4h
     routes:
+      {{- if .Values.digest.enabled }}
+      # First, and without "continue", so digest alerts never reach Telegram/Slack.
+      # Outside the time window nothing is sent; inside it, one email lists everything open.
+      - matchers:
+          - name: alert_type
+            value: digest
+        receiver: email-digest
+        groupBy: [alert_type]
+        groupInterval: 10m
+        repeatInterval: 20h
+        activeTimeIntervals: [digest-daily]
+      - matchers:
+          - name: alert_type
+            value: heartbeat
+        receiver: email-digest
+        groupBy: [alert_type]
+        groupInterval: 10m
+        repeatInterval: 20h
+        activeTimeIntervals: [digest-weekly]
+      {{- end }}
       - matchers:
           - name: severity
             value: critical
@@ -53,6 +73,22 @@ spec:
         receiver: email-alerts
         repeatInterval: 168h
 
+  {{- if .Values.digest.enabled }}
+  # Defines the windows; the routes above use them as active (not mute) times. UTC.
+  muteTimeIntervals:
+    - name: digest-daily
+      timeIntervals:
+        - times:
+            - startTime: {{ .Values.digest.startTime | quote }}
+              endTime: {{ .Values.digest.endTime | quote }}
+    - name: digest-weekly
+      timeIntervals:
+        - weekdays: [{{ .Values.digest.heartbeatDay | quote }}]
+          times:
+            - startTime: {{ .Values.digest.startTime | quote }}
+              endTime: {{ .Values.digest.endTime | quote }}
+  {{- end }}
+
   # Suppress per-site alerts when an ISP outage is confirmed.
   # This prevents alert storms — one ISPConnectivityLost email instead of N site emails.
   inhibitRules:
@@ -66,6 +102,31 @@ spec:
       equal: []
 
   receivers:
+    {{- if .Values.digest.enabled }}
+    - name: email-digest
+      emailConfigs:
+        - to: {{ .Values.alertmanager.email.to | quote }}
+          from: {{ .Values.alertmanager.email.from | quote }}
+          smarthost: {{ .Values.alertmanager.email.smarthost | quote }}
+          authUsername: {{ .Values.alertmanager.email.authUsername | quote }}
+          authPassword:
+            name: {{ .Values.alertmanager.email.passwordSecret.name }}
+            key: {{ .Values.alertmanager.email.passwordSecret.key }}
+          requireTLS: {{ .Values.alertmanager.email.requireTLS }}
+          sendResolved: false
+          headers:
+            - key: subject
+              value: >-
+                [GLerp {{ .Values.cluster.name }}]
+                {{ `{{ if eq .GroupLabels.alert_type "heartbeat" }}Weekly check: alerting works{{ else }}Daily summary: {{ len .Alerts.Firing }} open{{ end }}` }}
+          html: |
+            {{ `{{ range .Alerts.Firing }}` }}
+            <p><strong>{{ `{{ .Annotations.summary }}` }}</strong><br>
+            {{ `{{ .Annotations.description }}` }}<br>
+            <small>Open since {{ `{{ .StartsAt.UTC.Format "2006-01-02 15:04" }}` }} UTC</small></p>
+            {{ `{{ end }}` }}
+    {{- end }}
+
     - name: email-alerts
       emailConfigs:
         - to: {{ .Values.alertmanager.email.to | quote }}

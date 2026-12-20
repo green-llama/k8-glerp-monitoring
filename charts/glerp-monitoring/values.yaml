@@ -109,6 +109,24 @@ alerts:
   nodeFilesystemWarningPct: 80
   nodeFilesystemCriticalPct: 90
 
+# ── Daily digest ──────────────────────────────────────────────────────────────
+# One email a day listing open problems that can wait until morning: backups, stuck or
+# failed jobs, pods that can't start, volumes nearly full. Nothing open = no email.
+# Never goes to Telegram or Slack. Setup: docs/daily-digest.md
+digest:
+  enabled: false
+  # Window in UTC when the email may be sent. Keep it at least 30 minutes long.
+  startTime: "14:00"     # 8 AM Central (9 AM in summer)
+  endTime: "14:30"
+  # Day of the "alerting works" email, sent even when nothing is wrong.
+  heartbeatDay: monday
+  backupMaxAgeHours: 26  # daily backups: Velero and Rancher
+  etcdMaxAgeHours: 8     # etcd snapshots run every 6 hours
+  volumeFullPct: 90
+  # Which backups this cluster has
+  velero: true
+  rancherBackup: false   # true only on the Rancher management cluster
+
 # ── SLA target ─────────────────────────────────────────────────────────────────
 sla:
   # Uptime percentage target (used for dashboard threshold coloring and SLA table)
