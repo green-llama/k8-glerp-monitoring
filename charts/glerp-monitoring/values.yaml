@@ -109,16 +109,19 @@ alerts:
   nodeFilesystemWarningPct: 80
   nodeFilesystemCriticalPct: 90
 
-# ── Daily digest ──────────────────────────────────────────────────────────────
-# One email a day listing open problems that can wait until morning: backups, stuck or
+# ── Email digest ──────────────────────────────────────────────────────────────
+# One scheduled email listing open problems that can wait until morning: backups, stuck or
 # failed jobs, pods that can't start, volumes nearly full. Nothing open = no email.
-# Never goes to Telegram or Slack. Setup: docs/daily-digest.md
-digest:
+# Never goes to Telegram or Slack. Setup: docs/email-digest.md
+emailDigest:
   enabled: false
-  # Window in UTC when the email may be sent. Keep it at least 30 minutes long.
-  startTime: "14:00"     # 8 AM Central (9 AM in summer)
-  endTime: "14:30"
-  # Day of the "alerting works" email, sent even when nothing is wrong.
+  # When to send it: cron format, UTC (minute hour day month weekday). Examples:
+  #   "0 14 * * *"      every day       "0 14 * * 1-5"  Monday to Friday
+  #   "0 14 * * 1,4"    Mon and Thu     "0 14 * * 1"    Mondays
+  #   "0 14 */3 * *"    every 3 days, starting again on the 1st of each month
+  # A longer gap means a missed backup can go unnoticed for that long.
+  schedule: "0 14 * * *"     # 8 AM Central (9 AM in summer)
+  # Day of the "alerting works" email, sent even when nothing is wrong. Same time of day.
   heartbeatDay: monday
   backupMaxAgeHours: 26  # daily backups: Velero and Rancher
   etcdMaxAgeHours: 8     # etcd snapshots run every 6 hours

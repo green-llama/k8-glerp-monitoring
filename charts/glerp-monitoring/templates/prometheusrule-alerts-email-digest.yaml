@@ -1,16 +1,17 @@
-{{- if .Values.digest.enabled }}
-{{- $backupAge := mul .Values.digest.backupMaxAgeHours 3600 }}
+{{- if .Values.emailDigest.enabled }}
+{{- $times := include "glerp-monitoring.emailDigestTimes" . | fromYaml }}
+{{- $backupAge := mul .Values.emailDigest.backupMaxAgeHours 3600 }}
 apiVersion: monitoring.coreos.com/v1
 kind: PrometheusRule
 metadata:
-  name: {{ .Release.Name }}-digest-alerts
+  name: {{ .Release.Name }}-email-digest-alerts
   namespace: {{ .Values.namespace }}
   labels:
     {{- include "glerp-monitoring.labels" . | nindent 4 }}
     {{- include "glerp-monitoring.prometheusRuleLabels" . | nindent 4 }}
 spec:
   groups:
-    - name: glerp.digest.backups
+    - name: glerp.emaildigest.backups
       rules:
         - alert: EtcdSnapshotMissed
           # Off-site copies only: RKE2 names them "s3-...", local ones "local-...".
@@ -18,13 +19,13 @@ spec:
             time() - max(
               kube_customresource_etcd_snapshot_created_timestamp{snapshot=~"s3-.+"}
               and on (snapshot) kube_customresource_etcd_snapshot_ready{snapshot=~"s3-.+"} == 1
-            ) > {{ mul .Values.digest.etcdMaxAgeHours 3600 }}
+            ) > {{ mul .Values.emailDigest.etcdMaxAgeHours 3600 }}
           for: 15m
-          labels: {severity: warning, alert_type: digest}
+          labels: {severity: warning, alert_type: emaildigest}
           annotations:
             summary: "No recent off-site etcd snapshot"
             description: "The newest good one is {{ `{{ $value | humanizeDuration }}` }} old. Check: kubectl get etcdsnapshotfiles"
-        {{- if .Values.digest.velero }}
+        {{- if .Values.emailDigest.velero }}
         # The Velero rules look only at schedules that still exist. Velero keeps reporting a
         # deleted tenant until its last backup expires.
         - alert: VeleroBackupFailed
@@ -32,7 +33,7 @@ spec:
             min by (schedule) (velero_backup_last_status{schedule!=""}) == 0
             and on (schedule) kube_customresource_velero_schedule_created_timestamp
           for: 5m
-          labels: {severity: warning, alert_type: digest}
+          labels: {severity: warning, alert_type: emaildigest}
           annotations:
             summary: "Backup failed: {{ `{{ $labels.schedule }}` }}"
             description: "The last run failed or was incomplete. Check: kubectl -n velero get backups.velero.io"
@@ -41,7 +42,7 @@ spec:
             (time() - max by (schedule) (velero_backup_last_successful_timestamp{schedule!=""}) > {{ $backupAge }})
             and on (schedule) kube_customresource_velero_schedule_created_timestamp
           for: 15m
-          labels: {severity: warning, alert_type: digest}
+          labels: {severity: warning, alert_type: emaildigest}
           annotations:
             summary: "No recent good backup: {{ `{{ $labels.schedule }}` }}"
             description: "The last complete backup is {{ `{{ $value | humanizeDuration }}` }} old. It should run daily."
@@ -50,16 +51,16 @@ spec:
             (time() - max by (schedule) (kube_customresource_velero_schedule_created_timestamp) > {{ $backupAge }})
             unless on (schedule) velero_backup_last_successful_timestamp
           for: 1h
-          labels: {severity: warning, alert_type: digest}
+          labels: {severity: warning, alert_type: emaildigest}
           annotations:
             summary: "No good backup on record: {{ `{{ $labels.schedule }}` }}"
             description: "The schedule is over a day old and monitoring sees no complete backup for it."
         {{- end }}
-        {{- if .Values.digest.rancherBackup }}
+        {{- if .Values.emailDigest.rancherBackup }}
         - alert: RancherBackupMissed
           expr: time() - kube_customresource_rancher_backup_last_snapshot_timestamp{type="Recurring"} > {{ $backupAge }}
           for: 15m
-          labels: {severity: warning, alert_type: digest}
+          labels: {severity: warning, alert_type: emaildigest}
           annotations:
             summary: "No recent good Rancher backup: {{ `{{ $labels.backup }}` }}"
             description: "The last one is {{ `{{ $value | humanizeDuration }}` }} old. Check: kubectl describe backups.resources.cattle.io {{ `{{ $labels.backup }}` }}"
@@ -68,36 +69,37 @@ spec:
           # One alert for every way monitoring can lose sight of the backups.
           expr: |
             absent(kube_customresource_etcd_snapshot_ready{snapshot=~"s3-.+"} == 1)
-            {{- if .Values.digest.velero }}
+            {{- if .Values.emailDigest.velero }}
             or absent(up{job="velero"} == 1)
             or absent(kube_customresource_velero_schedule_created_timestamp)
             {{- end }}
-            {{- if .Values.digest.rancherBackup }}
+            {{- if .Values.emailDigest.rancherBackup }}
             or absent(kube_customresource_rancher_backup_last_snapshot_timestamp{type="Recurring"})
             {{- end }}
           for: 1h
-          labels: {severity: warning, alert_type: digest}
+          labels: {severity: warning, alert_type: emaildigest}
           annotations:
             summary: "Backups can't be checked"
-            description: "Monitoring sees no data for at least one backup type, so a missed backup would go unnoticed. See docs/daily-digest.md."
-    - name: glerp.digest.workloads
+            description: "Monitoring sees no data for at least one backup type, so a missed backup would go unnoticed. See docs/email-digest.md."
+    - name: glerp.emaildigest.workloads
       rules:
         - alert: JobStuck
           expr: |
             kube_job_status_active > 0
             and on (namespace, job_name) time() - kube_job_status_start_time > 6 * 3600
           for: 15m
-          labels: {severity: warning, alert_type: digest}
+          labels: {severity: warning, alert_type: emaildigest}
           annotations:
             summary: "Job stuck: {{ `{{ $labels.namespace }}/{{ $labels.job_name }}` }}"
             description: "Running for over 6 hours. If it belongs to a schedule, later runs may be blocked."
         - alert: JobFailed
-          # Drops out 26 hours after the job started: listed once, not every day until deleted.
+          # Listed for as long as the longest wait between emails, plus 2 hours: every failure gets
+          # into an email, and old ones aren't repeated until someone deletes them.
           expr: |
             kube_job_failed{condition="true", job_name!~"scan-vulnerabilityreport-.*"} == 1
-            and on (namespace, job_name) time() - kube_job_status_start_time < 26 * 3600
+            and on (namespace, job_name) time() - kube_job_status_start_time < {{ add (mul (int $times.maxGapDays) 24) 2 }} * 3600
           for: 5m
-          labels: {severity: warning, alert_type: digest}
+          labels: {severity: warning, alert_type: emaildigest}
           annotations:
             summary: "Job failed: {{ `{{ $labels.namespace }}/{{ $labels.job_name }}` }}"
             description: "Check its log: kubectl -n {{ `{{ $labels.namespace }}` }} logs job/{{ `{{ $labels.job_name }}` }}"
@@ -107,14 +109,14 @@ spec:
             and on (namespace, cronjob) kube_cronjob_spec_suspend == 0
             and on (namespace, cronjob) kube_cronjob_status_active == 0
           for: 15m
-          labels: {severity: warning, alert_type: digest}
+          labels: {severity: warning, alert_type: emaildigest}
           annotations:
             summary: "Scheduled job did not start: {{ `{{ $labels.namespace }}/{{ $labels.cronjob }}` }}"
             description: "Its due run is more than 2 hours late and nothing is running."
         - alert: PodStuckStarting
           expr: kube_pod_container_status_waiting_reason{reason="ContainerCreating"} == 1
           for: 2h
-          labels: {severity: warning, alert_type: digest}
+          labels: {severity: warning, alert_type: emaildigest}
           annotations:
             summary: "Pod can't start: {{ `{{ $labels.namespace }}/{{ $labels.pod }}` }}"
             description: "Waiting for over 2 hours, often because a volume won't mount."
@@ -122,13 +124,13 @@ spec:
           expr: |
             max by (namespace, persistentvolumeclaim) (
               100 * kubelet_volume_stats_used_bytes / kubelet_volume_stats_capacity_bytes
-            ) > {{ .Values.digest.volumeFullPct }}
+            ) > {{ .Values.emailDigest.volumeFullPct }}
           for: 1h
-          labels: {severity: warning, alert_type: digest}
+          labels: {severity: warning, alert_type: emaildigest}
           annotations:
             summary: "Volume nearly full: {{ `{{ $labels.namespace }}/{{ $labels.persistentvolumeclaim }}` }}"
             description: "{{ `{{ printf \"%.0f\" $value }}` }}% used."
-    - name: glerp.digest.heartbeat
+    - name: glerp.emaildigest.heartbeat
       rules:
         - alert: AlertingWorks
           expr: vector(1)

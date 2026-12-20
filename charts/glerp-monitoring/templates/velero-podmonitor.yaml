@@ -1,4 +1,4 @@
-{{- if and .Values.digest.enabled .Values.digest.velero }}
+{{- if and .Values.emailDigest.enabled .Values.emailDigest.velero }}
 apiVersion: monitoring.coreos.com/v1
 kind: PodMonitor
 metadata:

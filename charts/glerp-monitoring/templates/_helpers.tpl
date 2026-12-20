@@ -73,3 +73,92 @@ Report server external URL (used in security dashboard links).
 {{- printf "https://%s" .Values.reportHostname }}
 {{- end }}
 {{- end }}
+
+{{/*
+Expand one day field of a cron schedule (star, lists, ranges, steps) to a JSON list.
+Takes: field, min, max, schedule (for the error message).
+*/}}
+{{- define "glerp-monitoring.cronDays" -}}
+{{- $ctx := . -}}
+{{- $days := dict -}}
+{{- range $item := splitList "," .field -}}
+{{- if not (regexMatch "^(\\*|[0-9]+(-[0-9]+)?)(/[1-9][0-9]*)?$" $item) -}}
+{{- fail (printf "emailDigest.schedule %q: can't read %q. Use numbers, lists (1,4), ranges (1-5) or steps (*/3)" $ctx.schedule $item) -}}
+{{- end -}}
+{{- $parts := splitList "/" $item -}}
+{{- $range := splitList "-" (first $parts) -}}
+{{- $from := $ctx.min -}}
+{{- $to := $ctx.max -}}
+{{- if ne (first $parts) "*" -}}
+{{- $from = atoi (first $range) -}}
+{{- $to = ternary $ctx.max (atoi (last $range)) (and (eq (len $range) 1) (eq (len $parts) 2)) -}}
+{{- end -}}
+{{- if or (lt (int $from) (int $ctx.min)) (gt (int $to) (int $ctx.max)) (gt (int $from) (int $to)) -}}
+{{- fail (printf "emailDigest.schedule %q: %q is out of range" $ctx.schedule $item) -}}
+{{- end -}}
+{{- $step := ternary (atoi (last $parts)) 1 (eq (len $parts) 2) -}}
+{{- range $d := untilStep (int $from) (int (add $to 1)) (int $step) -}}
+{{- $_ := set $days (printf "%02d" $d) $d -}}
+{{- end -}}
+{{- end -}}
+{{- $out := list -}}
+{{- range $k := keys $days | sortAlpha -}}{{- $out = append $out (get $days $k) -}}{{- end -}}
+{{- toJson $out -}}
+{{- end }}
+
+{{/*
+Turn emailDigest.schedule (cron, UTC) into what Alertmanager understands. Returns YAML:
+start, end (30 minutes later), weekdays, monthDays, and maxGapDays (longest wait between emails).
+*/}}
+{{- define "glerp-monitoring.emailDigestTimes" -}}
+{{- $s := .Values.emailDigest.schedule -}}
+{{- $f := regexSplit "\\s+" (trim $s) -1 -}}
+{{- if ne (len $f) 5 -}}
+{{- fail (printf "emailDigest.schedule %q must have 5 fields: minute hour day month weekday" $s) -}}
+{{- end -}}
+{{- if not (and (regexMatch "^[0-5]?[0-9]$" (index $f 0)) (regexMatch "^([01]?[0-9]|2[0-3])$" (index $f 1))) -}}
+{{- fail (printf "emailDigest.schedule %q: minute and hour must each be one number, e.g. \"0 14 * * *\"" $s) -}}
+{{- end -}}
+{{- $start := add (mul (atoi (index $f 1)) 60) (atoi (index $f 0)) -}}
+{{- if gt $start 1410 -}}
+{{- fail (printf "emailDigest.schedule %q: the time must be 23:30 UTC or earlier" $s) -}}
+{{- end -}}
+{{- if ne (index $f 3) "*" -}}
+{{- fail (printf "emailDigest.schedule %q: the month field must be *" $s) -}}
+{{- end -}}
+{{- if and (ne (index $f 2) "*") (ne (index $f 4) "*") -}}
+{{- fail (printf "emailDigest.schedule %q: set the day of the month or the weekday, not both" $s) -}}
+{{- end -}}
+{{- $end := add $start 30 -}}
+{{- $names := list "sunday" "monday" "tuesday" "wednesday" "thursday" "friday" "saturday" -}}
+{{- $dow := lower (index $f 4) -}}
+{{- range $i, $n := $names -}}{{- $dow = replace (trunc 3 $n) (toString $i) $dow -}}{{- end -}}
+{{- $byMonth := ne (index $f 2) "*" -}}
+{{- $days := list -}}
+{{- $cycle := 7 -}}
+{{- if $byMonth -}}
+{{- $cycle = 31 -}}
+{{- $days = include "glerp-monitoring.cronDays" (dict "field" (index $f 2) "min" 1 "max" 31 "schedule" $s) | fromJsonArray -}}
+{{- else -}}
+{{- /* cron allows 7 as well as 0 for Sunday */ -}}
+{{- $max := ternary 6 7 (contains "*" $dow) -}}
+{{- $raw := include "glerp-monitoring.cronDays" (dict "field" $dow "min" 0 "max" $max "schedule" $s) | fromJsonArray -}}
+{{- range $d := until 7 -}}
+{{- range $r := $raw -}}{{- if eq (mod (int $r) 7) (int64 $d) -}}{{- $days = append $days $d -}}{{- end -}}{{- end -}}
+{{- end -}}
+{{- $days = uniq $days -}}
+{{- end -}}
+{{- $gap := sub (add (int (first $days)) $cycle) (int (last $days)) -}}
+{{- $prev := int (first $days) -}}
+{{- range $d := $days -}}{{- $gap = max $gap (sub (int $d) $prev) -}}{{- $prev = int $d -}}{{- end -}}
+start: {{ printf "%02d:%02d" (div $start 60) (mod $start 60) | quote }}
+end: {{ printf "%02d:%02d" (div $end 60) (mod $end 60) | quote }}
+maxGapDays: {{ $gap }}
+{{- if lt (len $days) $cycle }}
+{{- if $byMonth }}
+monthDays: [{{ range $i, $d := $days }}{{ if $i }}, {{ end }}{{ int $d }}{{ end }}]
+{{- else }}
+weekdays: [{{ range $i, $d := $days }}{{ if $i }}, {{ end }}{{ index $names (int $d) }}{{ end }}]
+{{- end }}
+{{- end }}
+{{- end }}

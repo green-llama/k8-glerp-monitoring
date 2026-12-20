@@ -8,12 +8,14 @@ description: >
   VictoriaMetrics (90-day retention), unified AlertManager routing, and nine Grafana
   dashboards. New sites auto-discovered by labeling their Kubernetes Service.
 type: application
-version: 2.5.0
-appVersion: "2.5.0"
+version: 2.6.0
+appVersion: "2.6.0"
 annotations:
   artifacthub.io/changes: |
+    - kind: changed
+      description: "Renamed the digest settings to emailDigest and replaced startTime/endTime with schedule, a cron setting in UTC (daily, weekdays, weekly, every few days). Failed jobs stay listed until the next email is due. An old digest block stops the upgrade with a message"
     - kind: added
-      description: "Optional daily digest email (digest.enabled, off by default): one email a day per cluster listing missed or failed backups, stuck or failed jobs, pods that can't start and volumes nearly full, plus a weekly 'alerting works' email. Never sent to Telegram or Slack. Needs extra rancher-monitoring settings first: see README 'Daily digest'. With the digest off, nothing changes"
+      description: "Optional daily digest email (digest.enabled, off by default): one email a day per cluster listing missed or failed backups, stuck or failed jobs, pods that can't start and volumes nearly full, plus a weekly 'alerting works' email. Never sent to Telegram or Slack. Needs extra rancher-monitoring settings first: see README 'Email digest'. With the digest off, nothing changes"
     - kind: added
       description: "Docs: new README 'Security Scanning (Trivy)' section documenting the current scan scope (HIGH,CRITICAL, fixable-only, OS+Python, jars/node_modules/Medium-Low excluded, gunicorn-only per tenant, 7-day cadence) and a runbook for widening scope later — restoring MEDIUM/LOW severities or jar/Java coverage — each with its risk (3 MiB CRD limit silently drops heavy reports; enabling the Java DB re-breaks scans without a writable cache volume). No behavior change"
     - kind: changed

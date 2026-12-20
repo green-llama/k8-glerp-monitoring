@@ -1,3 +1,6 @@
+{{- if or .Values.digest .Values.emaildigest }}
+{{- fail "The daily email settings are now under emailDigest (capital D). Rename the block; startTime and endTime became schedule." }}
+{{- end }}
 apiVersion: monitoring.coreos.com/v1alpha1
 kind: AlertmanagerConfig
 metadata:
@@ -27,17 +30,17 @@ spec:
     groupInterval: 5m
     repeatInterval: 4h
     routes:
-      {{- if .Values.digest.enabled }}
-      # First, and without "continue", so digest alerts never reach Telegram/Slack.
+      {{- if .Values.emailDigest.enabled }}
+      # First, and without "continue", so email digest alerts never reach Telegram/Slack.
       # Outside the time window nothing is sent; inside it, one email lists everything open.
       - matchers:
           - name: alert_type
-            value: digest
+            value: emaildigest
         receiver: email-digest
         groupBy: [alert_type]
         groupInterval: 10m
         repeatInterval: 20h
-        activeTimeIntervals: [digest-daily]
+        activeTimeIntervals: [email-digest]
       - matchers:
           - name: alert_type
             value: heartbeat
@@ -45,7 +48,7 @@ spec:
         groupBy: [alert_type]
         groupInterval: 10m
         repeatInterval: 20h
-        activeTimeIntervals: [digest-weekly]
+        activeTimeIntervals: [email-digest-heartbeat]
       {{- end }}
       - matchers:
           - name: severity
@@ -73,20 +76,30 @@ spec:
         receiver: email-alerts
         repeatInterval: 168h
 
-  {{- if .Values.digest.enabled }}
+  {{- if .Values.emailDigest.enabled }}
+  {{- $times := include "glerp-monitoring.emailDigestTimes" . | fromYaml }}
   # Defines the windows; the routes above use them as active (not mute) times. UTC.
   muteTimeIntervals:
-    - name: digest-daily
+    - name: email-digest
       timeIntervals:
         - times:
-            - startTime: {{ .Values.digest.startTime | quote }}
-              endTime: {{ .Values.digest.endTime | quote }}
-    - name: digest-weekly
+            - startTime: {{ $times.start | quote }}
+              endTime: {{ $times.end | quote }}
+          {{- with $times.weekdays }}
+          weekdays: {{ toJson . }}
+          {{- end }}
+          {{- with $times.monthDays }}
+          daysOfMonth:
+            {{- range . }}
+            - {start: {{ int . }}, end: {{ int . }}}
+            {{- end }}
+          {{- end }}
+    - name: email-digest-heartbeat
       timeIntervals:
-        - weekdays: [{{ .Values.digest.heartbeatDay | quote }}]
+        - weekdays: [{{ .Values.emailDigest.heartbeatDay | quote }}]
           times:
-            - startTime: {{ .Values.digest.startTime | quote }}
-              endTime: {{ .Values.digest.endTime | quote }}
+            - startTime: {{ $times.start | quote }}
+              endTime: {{ $times.end | quote }}
   {{- end }}
 
   # Suppress per-site alerts when an ISP outage is confirmed.
@@ -102,7 +115,7 @@ spec:
       equal: []
 
   receivers:
-    {{- if .Values.digest.enabled }}
+    {{- if .Values.emailDigest.enabled }}
     - name: email-digest
       emailConfigs:
         - to: {{ .Values.alertmanager.email.to | quote }}
@@ -118,7 +131,7 @@ spec:
             - key: subject
               value: >-
                 [GLerp {{ .Values.cluster.name }}]
-                {{ `{{ if eq .GroupLabels.alert_type "heartbeat" }}Weekly check: alerting works{{ else }}Daily summary: {{ len .Alerts.Firing }} open{{ end }}` }}
+                {{ `{{ if eq .GroupLabels.alert_type "heartbeat" }}Weekly check: alerting works{{ else }}Email digest: {{ len .Alerts.Firing }} open{{ end }}` }}
           html: |
             {{ `{{ range .Alerts.Firing }}` }}
             <p><strong>{{ `{{ .Annotations.summary }}` }}</strong><br>

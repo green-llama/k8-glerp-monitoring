@@ -1,4 +1,4 @@
-{{- if .Values.digest.enabled }}
+{{- if .Values.emailDigest.enabled }}
 # Lets Rancher Monitoring's kube-state-metrics read when backups last ran.
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
