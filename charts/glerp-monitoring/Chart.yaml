@@ -8,10 +8,12 @@ description: >
   VictoriaMetrics (90-day retention), unified AlertManager routing, and nine Grafana
   dashboards. New sites auto-discovered by labeling their Kubernetes Service.
 type: application
-version: 2.6.0
-appVersion: "2.6.0"
+version: 2.6.1
+appVersion: "2.6.1"
 annotations:
   artifacthub.io/changes: |
+    - kind: fixed
+      description: "Email digest: Velero installed by its Helm chart is now found (the PodMonitor looked for a label that chart doesn't set). The weekly check no longer sets off Rancher's InfoInhibitor alert. 'No good backup on record' stays quiet while Velero can't be read; 'Backups can't be checked' covers that"
     - kind: changed
       description: "Renamed the digest settings to emailDigest and replaced startTime/endTime with schedule, a cron setting in UTC (daily, weekdays, weekly, every few days). Failed jobs stay listed until the next email is due. An old digest block stops the upgrade with a message"
     - kind: added

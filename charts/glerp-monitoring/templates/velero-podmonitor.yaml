@@ -13,7 +13,7 @@ spec:
   selector:
     matchLabels:
       app.kubernetes.io/name: velero
-      component: velero
+      name: velero   # set by the Velero Helm chart; leaves out the node-agent pods
   podMetricsEndpoints:
     - port: http-monitoring
       path: /metrics

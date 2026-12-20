@@ -50,6 +50,7 @@ spec:
           expr: |
             (time() - max by (schedule) (kube_customresource_velero_schedule_created_timestamp) > {{ $backupAge }})
             unless on (schedule) velero_backup_last_successful_timestamp
+            and on () up{job="velero"} == 1
           for: 1h
           labels: {severity: warning, alert_type: emaildigest}
           annotations:
@@ -134,7 +135,8 @@ spec:
       rules:
         - alert: AlertingWorks
           expr: vector(1)
-          labels: {severity: info, alert_type: heartbeat}
+          # No severity: "info" would set off Rancher's built-in InfoInhibitor alert, which copies these labels.
+          labels: {alert_type: heartbeat}
           annotations:
             summary: "Alerting from this cluster works"
             description: "Sent once a week. No action needed. If it stops arriving, this cluster's alerts aren't reaching you."
