@@ -387,6 +387,16 @@ After enabling, **Share → Export as PDF** is available on any dashboard.
 
 ---
 
+## Daily digest
+
+Optional (`digest.enabled`, off by default). One email a day per cluster listing problems that can wait
+until morning: missed or failed backups, stuck or failed jobs, pods that can't start and volumes nearly
+full. Nothing open means no email, and it never goes to Telegram or Slack. A short weekly email confirms
+alerting works.
+
+**It needs extra `rancher-monitoring` settings first.** Follow
+[docs/daily-digest.md](https://github.com/green-llama/k8-glerp-monitoring/blob/main/docs/daily-digest.md).
+
 ## Alert Reference
 
 | Alert | Condition | Severity |
