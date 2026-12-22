@@ -53,9 +53,18 @@ under `emailDigest:` in `values.yaml`.
 
 This chart isn't installed there. Install only the email digest parts:
 
-1. Do step 1 above, including the matcher strategy.
-2. Create the `alertmanager-smtp-secret` secret (see the README).
-3. Render and review the two templates, then apply them. Use production's email settings.
+1. Check that monitoring is actually running first:
+   `kubectl -n cattle-monitoring-system get deploy,sts`. From October to December 2026 every
+   `rancher-monitoring` workload on this cluster was scaled to 0, so nothing alerted. Scale them
+   back up (or upgrade the app) before going on.
+2. Do step 1 above, including the matcher strategy. This cluster has no `longhorn-crypto-*`
+   storage class; Prometheus and Grafana use plain `longhorn` here (they hold metrics, not client data).
+3. Create the `alertmanager-smtp-secret` secret (see the README).
+4. Render and review the templates, then apply them. Use production's email settings
+   (`helm -n cattle-monitoring-system get values glerp-monitoring` on production).
+   `authUsername` must be the account that owns the app password, and `from` the same account.
+   Using the recipient mailbox as the login fails with Gmail `535 Username and Password not accepted`.
+5. Change `app.kubernetes.io/managed-by: Helm` to `manual` in the rendered file, since Helm doesn't own these objects.
 
 ```bash
 for t in alertmanager-config prometheusrule-alerts-email-digest email-digest-rbac; do
@@ -64,7 +73,7 @@ for t in alertmanager-config prometheusrule-alerts-email-digest email-digest-rba
     --set directpv.podSelectorValue=unused \
     --set emailDigest.enabled=true --set emailDigest.velero=false --set emailDigest.rancherBackup=true \
     --set alertmanager.email.smarthost=SERVER:587 --set alertmanager.email.to=RECIPIENT \
-    --set alertmanager.email.from=SENDER --set alertmanager.email.authUsername=SENDER
+    --set alertmanager.email.from=SENDER --set alertmanager.email.authUsername=SENDER   # SENDER = the app password's account
 done > digest-rancher.yaml
 ```
 
