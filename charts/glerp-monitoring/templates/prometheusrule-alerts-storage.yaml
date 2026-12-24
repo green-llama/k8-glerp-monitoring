@@ -23,7 +23,7 @@ spec:
             alert_type: storage
             cluster: {{ .Values.cluster.name | quote }}
           annotations:
-            {{- include "glerp-monitoring.issueLink" $ | nindent 12 }}
+            {{- include "glerp-monitoring.issueLink" $ }}
             summary: >-
               Longhorn node {{ "{{" }} $labels.node {{ "}}" }} storage above
               {{ .Values.alerts.longhornNodeWarningPct }}%
@@ -42,7 +42,7 @@ spec:
             alert_type: storage
             cluster: {{ .Values.cluster.name | quote }}
           annotations:
-            {{- include "glerp-monitoring.issueLink" $ | nindent 12 }}
+            {{- include "glerp-monitoring.issueLink" $ }}
             summary: >-
               CRITICAL: Longhorn node {{ "{{" }} $labels.node {{ "}}" }} storage above
               {{ .Values.alerts.longhornNodeCriticalPct }}%
@@ -72,7 +72,7 @@ spec:
             alert_type: storage
             cluster: {{ .Values.cluster.name | quote }}
           annotations:
-            {{- include "glerp-monitoring.issueLink" $ | nindent 12 }}
+            {{- include "glerp-monitoring.issueLink" $ }}
             summary: >-
               Namespace {{ "{{" }} $labels.claimnamespace {{ "}}" }} Longhorn usage
               above {{ .Values.alerts.customerLonghornWarningPct }}%
@@ -97,7 +97,7 @@ spec:
             alert_type: storage
             cluster: {{ .Values.cluster.name | quote }}
           annotations:
-            {{- include "glerp-monitoring.issueLink" $ | nindent 12 }}
+            {{- include "glerp-monitoring.issueLink" $ }}
             summary: >-
               CRITICAL: Namespace {{ "{{" }} $labels.claimnamespace {{ "}}" }} has
               exceeded its Longhorn allotment
@@ -120,7 +120,7 @@ spec:
             alert_type: storage
             cluster: {{ .Values.cluster.name | quote }}
           annotations:
-            {{- include "glerp-monitoring.issueLink" $ | nindent 12 }}
+            {{- include "glerp-monitoring.issueLink" $ }}
             summary: >-
               MinIO tenant in {{ "{{" }} $labels.namespace {{ "}}" }} above
               {{ .Values.alerts.minioUsageWarningPct }}% capacity
@@ -141,7 +141,7 @@ spec:
             alert_type: storage
             cluster: {{ .Values.cluster.name | quote }}
           annotations:
-            {{- include "glerp-monitoring.issueLink" $ | nindent 12 }}
+            {{- include "glerp-monitoring.issueLink" $ }}
             summary: >-
               CRITICAL: MinIO tenant in {{ "{{" }} $labels.namespace {{ "}}" }} above
               {{ .Values.alerts.minioUsageCriticalPct }}% capacity
@@ -164,7 +164,7 @@ spec:
             alert_type: storage
             cluster: {{ .Values.cluster.name | quote }}
           annotations:
-            {{- include "glerp-monitoring.issueLink" $ | nindent 12 }}
+            {{- include "glerp-monitoring.issueLink" $ }}
             summary: >-
               DirectPV volume {{ "{{" }} $labels.volumeID {{ "}}" }} on
               {{ "{{" }} $labels.node {{ "}}" }} above {{ .Values.alerts.directpvDriveWarningPct }}%
@@ -191,7 +191,7 @@ spec:
             alert_type: storage
             cluster: {{ .Values.cluster.name | quote }}
           annotations:
-            {{- include "glerp-monitoring.issueLink" $ | nindent 12 }}
+            {{- include "glerp-monitoring.issueLink" $ }}
             summary: >-
               Filesystem {{ "{{" }} $labels.mountpoint {{ "}}" }} on
               {{ "{{" }} $labels.instance {{ "}}" }} above {{ .Values.alerts.nodeFilesystemWarningPct }}%
@@ -215,7 +215,7 @@ spec:
             alert_type: storage
             cluster: {{ .Values.cluster.name | quote }}
           annotations:
-            {{- include "glerp-monitoring.issueLink" $ | nindent 12 }}
+            {{- include "glerp-monitoring.issueLink" $ }}
             summary: >-
               CRITICAL: Filesystem {{ "{{" }} $labels.mountpoint {{ "}}" }} on
               {{ "{{" }} $labels.instance {{ "}}" }} above {{ .Values.alerts.nodeFilesystemCriticalPct }}%

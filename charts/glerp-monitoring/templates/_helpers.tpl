@@ -204,9 +204,14 @@ authentication:
 {{/*
 "glerp_issue" annotation for a rule: a link that opens a new GLerp Issue with the subject
 filled in ("[cluster] AlertName site"). Rendered only when glerpIssue.baseUrl is set.
-Usage, inside a rule's annotations block:  {{- include "glerp-monitoring.issueLink" . | nindent 12 }}
+Usage, as the last line of a rule's annotations block:  {{- include "glerp-monitoring.issueLink" $ }}
+It adds its own newline and indentation, so when it is off it leaves no blank line behind.
 */}}
 {{- define "glerp-monitoring.issueLink" -}}
+{{- with include "glerp-monitoring.issueLinkText" . }}{{ . | nindent 12 }}{{ end }}
+{{- end }}
+
+{{- define "glerp-monitoring.issueLinkText" -}}
 {{- with .Values.glerpIssue.baseUrl -}}
 glerp_issue: '{{ trimSuffix "/" . }}/app/issue/new?issue_type={{ urlquery $.Values.glerpIssue.issueType }}&subject={{ "{{" }} printf "[{{ $.Values.cluster.name }}] %s %s" $labels.alertname (or $labels.site $labels.schedule $labels.node $labels.instance "") | urlquery {{ "}}" }}'
 {{- end -}}
