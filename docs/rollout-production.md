@@ -95,6 +95,8 @@ What the answers decide:
 
 The hub is meant for production only, but it is installed on dev first, on dev's own Vault, so every piece meets the real operator, ESO, Vault and Traefik before production. Dev's alerts keep flowing through dev's hub meanwhile. Step 7 removes dev's hub and points dev at production.
 
+The hub writes generated values with a write store. If D1 shows none on dev (only `vault-backend` is known), make one first, as on production: a ClusterSecretStore on dev's Vault whose role may create and update `secret/data/glerp-monitoring/*` and read `secret/metadata/glerp-monitoring/*`. That is a dev Vault change within this task. Without it, the hub's PushSecrets fail and nothing is generated.
+
 1. **Install glerp-alerting-hub** (`1.0.0-rc.1`; namespace `glerp-monitoring`). Copy the email and Telegram settings from dev's glerp-monitoring values today:
    ```yaml
    cluster: {name: devl-pec-cluster}
