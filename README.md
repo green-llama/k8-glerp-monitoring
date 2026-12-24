@@ -94,14 +94,15 @@ prometheus:
       name: glerp-monitoring-scrape-configs
       key: scrape-configs.yaml
     remoteWrite:
-      - url: http://glerp-monitoring-victoriametrics.cattle-monitoring-system.svc.cluster.local:8428/api/v1/write
+      - url: http://glerp-monitoring-victoriametrics.glerp-monitoring.svc:8428/api/v1/write
         writeRelabelConfigs:
-          - sourceLabels: [job]
-            regex: "glerp-sites-basic|glerp-sites-login|internet-connectivity"
+          - sourceLabels: [__name__]
+            regex: "ALERTS|node_filesystem.*|node_uname_info|longhorn.*|minio.*|directpv.*|kube_customresource_directpv.*|kube_persistentvolume.*|kube_persistentvolumeclaim.*|kubelet_volume_stats.*|glerp:.*|probe_.*|glerp_maintenance.*|trivy_.*|kube_bench_.*|zap_.*"
             action: keep
 ```
 
-The `remoteWrite` block forwards probe metrics to VictoriaMetrics for 90-day retention.
+The `remoteWrite` block forwards the metrics the dashboards and the daily digest need to VictoriaMetrics for 90-day retention.
+`ALERTS` (added in 2.7.0) keeps 90 days of alert history, for the alert noise review; Prometheus itself keeps only a few days.
 Without it, SLA dashboards only show data for the last 8-10 days (Prometheus default retention).
 
 The chart also creates a `grafana_datasource: "1"` ConfigMap in `cattle-dashboards`. Rancher

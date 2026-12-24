@@ -131,14 +131,13 @@ prometheus:
     # Allow Prometheus to discover Probe CRDs in all namespaces
     probeNamespaceSelector: {}
 
-    # Forward probe metrics to VictoriaMetrics for 90-day SLA retention.
-    # Only the four GLerp probe jobs are forwarded — not all cluster metrics.
-    # This keeps VictoriaMetrics storage small (2Gi) regardless of cluster size.
+    # Forward the metrics the dashboards, the daily digest and the alert noise review need
+    # to VictoriaMetrics for 90-day retention (not all cluster metrics). ALERTS = alert history.
     remoteWrite:
-      - url: http://glerp-monitoring-victoriametrics.cattle-monitoring-system.svc.cluster.local:8428/api/v1/write
+      - url: http://glerp-monitoring-victoriametrics.glerp-monitoring.svc:8428/api/v1/write
         writeRelabelConfigs:
-          - sourceLabels: [job]
-            regex: "glerp-sites-basic|glerp-sites-login|glerp-sites-internal|internet-connectivity"
+          - sourceLabels: [__name__]
+            regex: "ALERTS|node_filesystem.*|node_uname_info|longhorn.*|minio.*|directpv.*|kube_customresource_directpv.*|kube_persistentvolume.*|kube_persistentvolumeclaim.*|kubelet_volume_stats.*|glerp:.*|probe_.*|glerp_maintenance.*|trivy_.*|kube_bench_.*|zap_.*"
             action: keep
 ```
 
