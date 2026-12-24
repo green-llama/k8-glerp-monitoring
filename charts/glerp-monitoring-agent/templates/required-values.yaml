@@ -1,0 +1,2 @@
+{{- /* Values every install must set. Renders nothing. */}}
+{{- $_ := required "cluster.name is required: this cluster's name, the cluster label on every alert (the same in every chart on the cluster)" .Values.cluster.name }}

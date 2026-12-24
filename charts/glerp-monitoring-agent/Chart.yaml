@@ -14,7 +14,7 @@ annotations:
   artifacthub.io/prerelease: "true"
   artifacthub.io/changes: |
     - kind: added
-      description: "First release: the per-cluster rules, monitors and Vector from glerp-monitoring 2.7.0, unchanged, plus alert forwarding to the central Alertmanager and the intake client Secret (from Vault where the cluster has one). docs/upgrade-3.0.0.md"
+      description: "First release: the per-cluster rules, monitors and Vector from glerp-monitoring 2.7.0, plus alert forwarding to the central Alertmanager and the intake client Secret (from Vault where the cluster has one). Every alert carries the cluster label from cluster.name, which is required. InfoInhibitor is not forwarded, so it can't mute other clusters' info alerts. docs/upgrade-3.0.0.md"
 keywords:
   - monitoring
   - alerting

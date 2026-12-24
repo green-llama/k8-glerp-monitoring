@@ -1,6 +1,6 @@
 {{- if .Values.ingestClient.eso.enabled }}
 {{- $user := required "ingestClient.username is required" .Values.ingestClient.username }}
-{{- $prop := .Values.ingestClient.eso.property | default $user }}
+{{- $key := .Values.ingestClient.eso.key | default (printf "secret/data/glerp-monitoring/ingest-%s" $user) }}
 {{- /* This cluster's intake password from Vault, in both namespaces that need it. */}}
 {{- range $ns := uniq (list $.Values.prometheusNamespace $.Values.namespace) }}
 ---
@@ -24,6 +24,6 @@ spec:
         password: "{{ `{{ .password }}` }}"
   data:
     - secretKey: password
-      remoteRef: {key: {{ $.Values.ingestClient.eso.key | quote }}, property: {{ $prop | quote }}}
+      remoteRef: {key: {{ $key | quote }}, property: password}
 {{- end }}
 {{- end }}

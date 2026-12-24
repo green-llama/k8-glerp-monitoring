@@ -1,11 +1,13 @@
 # Central logs: VictoriaLogs + Vector
 
-glerp-monitoring 2.7.0 can keep the clusters' system logs, the Kubernetes API audit log and SSH/sudo logins in one place, and alert on them:
-- **VictoriaLogs** stores the logs. It runs on **one** cluster (production), on encrypted volumes.
-- **Vector** collects the logs. It runs on every node of every cluster that sends them.
-- **vmalert** runs saved log queries and sends alerts to the same Alertmanager as everything else, so log alerts show up in Karma and the email like any other alert.
+Since glerp-monitoring 3.0, the clusters' system logs, the Kubernetes API audit log, and SSH and sudo logins can be kept in one place and alerted on:
+- **VictoriaLogs** stores the logs. It runs on production only, on encrypted volumes (glerp-alerting-hub, `victoriaLogs`).
+- **Vector** collects the logs. It runs on every node of every cluster that sends them (glerp-monitoring-agent, `vector`).
+- **vmalert** runs saved log queries and sends alerts to production's Alertmanager (glerp-alerting-hub, `victoriaLogs.alerts`). Log alerts show up in Karma and the email like any other alert.
 
-All three are off by default (`victoriaLogs.enabled`, `victoriaLogs.alerts.enabled`, `vector.enabled`).
+All three are off by default.
+
+Vector adds a `cluster` field to every event, from the agent's `cluster.name`. The log alerts group by it, so each alert names the cluster where the event happened. vmalert deliberately has no `-external.label` for `cluster`. A test on 2026-12-24 showed that vmalert then overwrites the log's own `cluster` with its own, and moves the real one to `exported_cluster`.
 
 ## What is kept, and for how long
 
@@ -39,6 +41,8 @@ vmalert aligns each run to its interval. The 5-minute group that runs at 10:07 l
 
 ### 1. Production: the stores, the alerts, the collector
 
+glerp-alerting-hub:
+
 ```yaml
 victoriaLogs:
   enabled: true
@@ -47,8 +51,16 @@ victoriaLogs:
     - {name: vlogs-audit, retention: 365d, size: 20Gi}
   alerts:
     enabled: true
+```
+
+glerp-monitoring-agent on production, sending to the stores inside the cluster:
+
+```yaml
 vector:
-  enabled: true                 # sinks default to this cluster's own stores
+  enabled: true
+  sink:
+    generalUrl: http://glerp-alerting-hub-vlogs.glerp-monitoring.svc:9428
+    auditUrl: http://glerp-alerting-hub-vlogs-audit.glerp-monitoring.svc:9428
 ```
 
 Vector needs host paths (`/var/log`, the RKE2 audit log, the journal), runs as root with only `DAC_READ_SEARCH`, and needs a ClusterRole to read pod and namespace metadata. The namespace must allow privileged pods: Pod Security level `privileged`, or no PSA enforce label.
@@ -57,17 +69,7 @@ The API audit log exists only if the cluster writes one. That is G-10 part 1 (PR
 
 ### 2. Other clusters (dev, Rancher management)
 
-On production, open the intake route. It accepts **inserts only**; nobody can query logs through it. The same route also takes Harvester's metrics (`/vm/api/v1/write`, see [harvester.md](harvester.md)).
-
-```yaml
-ingest:
-  enabled: true
-  host: ingest.greenllama.tech
-  basicAuthSecret: ingest-htpasswd   # htpasswd format, key "users", one line per sending cluster
-  tlsSecretName: ""                  # the cluster's wildcard certificate
-```
-
-Create one user per sending cluster with `htpasswd -nbB <cluster> <password>`. Keep the passwords in Vault and deliver them with ESO, like the other secrets. On each sending cluster:
+They send through production's intake route (glerp-alerting-hub, `ingest`), which also carries their alerts. For logs it accepts **inserts only**: nobody can query logs through it. Each cluster signs in with its own generated password, from the Secret `glerp-ingest-client` that its glerp-monitoring-agent already uses for alerts. How each cluster gets that Secret is in the hub's README, under "Senders". On each sending cluster:
 
 ```yaml
 vector:
@@ -75,21 +77,21 @@ vector:
   sink:
     generalUrl: https://ingest.greenllama.tech/vlogs
     auditUrl: https://ingest.greenllama.tech/vlogs-audit
-    basicAuthSecret: ingest-client          # keys: username, password
+    basicAuthSecret: glerp-ingest-client    # keys: username, password
 ```
 
 Vector reads that Secret as mounted files. Vector 0.64 no longer expands `${VAR}` in its config, so environment variables will not work here. If production can't be reached, each node buffers up to `vector.bufferBytes` (512 MiB) on disk and sends it later.
 
 ### 3. Harvester (planned)
 
-Harvester has its own logging (the Logging Operator in `cattle-logging-system`). It will send to the same intake route through an Elasticsearch-compatible output (`/vlogs-audit/insert/elasticsearch/`), so nothing extra gets installed on the appliance. The plan and the checks to run first are in [harvester.md](harvester.md).
+Harvester has its own logging (the Logging Operator in `cattle-logging-system`). It will send to the same intake route through its HTTP output, as JSON lines (`/vlogs-audit/insert/jsonline`), with the `harvester` password and a `cluster` field. Nothing extra gets installed on the appliance. The plan and the checks to run first are in [harvester.md](harvester.md).
 
 ## Searching logs
 
 For now, port-forward and use the built-in web UI:
 
 ```bash
-kubectl -n glerp-monitoring port-forward svc/<release>-vlogs-audit 9428:9428
+kubectl -n glerp-monitoring port-forward svc/glerp-alerting-hub-vlogs-audit 9428:9428
 # open http://localhost:9428/select/vmui
 ```
 
@@ -103,15 +105,16 @@ A Grafana data source behind Google sign-in comes next, so staff can search with
 ## Checks after install
 
 - Both StatefulSets are Running, and each PVC uses the encrypted class: `kubectl get pvc -n glerp-monitoring`.
-- The stores have the right retention: `kubectl logs <release>-vlogs-audit-0 | grep retentionPeriod`.
+- The stores have the right retention: `kubectl logs glerp-alerting-hub-vlogs-audit-0 | grep retentionPeriod`.
 - Logs arrive: in vmui, `* | stats by (log_source, cluster) count()` over the last 15 minutes lists every cluster.
-- Each Vector pod logs no `error` lines: `kubectl logs ds/<release>-vector`.
-- vmalert loaded the rules: port-forward `svc/<release>-vmalert-logs` 8880, then open `/api/v1/rules`.
+- Each Vector pod logs no `error` lines: `kubectl logs ds/glerp-monitoring-agent-vector` on each cluster.
+- vmalert loaded the rules: port-forward `svc/glerp-alerting-hub-vmalert-logs` 8880, then open `/api/v1/rules`.
 
 ## How it was tested (2026-12-24, dev, namespace glerp-alerting-dev)
 
-- `vector validate` on the rendered config for each combination: default, without the journal, without the audit log, and with remote sinks plus basic auth. `vector test` passes `tests/vector/vector_test.yaml` (7 tests; see `charts/glerp-monitoring/tests/README.md`).
+- `vector validate` on the rendered config for each combination: default, without the journal, without the audit log, and with remote sinks plus basic auth. `vector test` passes `tests/vector/vector_test.yaml` (7 tests; see `charts/glerp-monitoring-agent/tests/README.md`).
 - Both stores ran on 2 Gi encrypted volumes, alongside vmalert pointed at a test Alertmanager. A test Vector ran the chart's transforms over sample audit and SSH lines from a ConfigMap.
 - In the store, the audit events had metadata only. A search for the sample password found nothing.
 - The built-in rules `SSHLoginFailuresHigh` and `SecretsOrPermissionsChangedByPerson` fired from the samples, each at its first aligned run. The second fired once for each change made by a person and ignored the system account's read. Both reached the test Alertmanager on the email route. Two test rules (1-minute interval, same queries) also sent their email to the test inbox (Mailpit). `SSHRootLogin` was loaded but not triggered (no root login in the samples).
-- **Not yet run on real nodes:** the Vector DaemonSet with host paths and the ClusterRole, and the intake route. They need cluster-wide rights, so they are tested on the dev cluster during the 2.7.0 dev release.
+- 3.0, 2026-12-24: one audit event from another cluster went into the test store. The test vmalert, which still had `-external.label=cluster=…`, fired `SecretsOrPermissionsChangedByPerson` at its next aligned run. But the alert carried vmalert's own cluster, with the event's in `exported_cluster`. That is why the hub's vmalert sets no external label.
+- **Not yet run on real nodes:** the Vector DaemonSet with host paths and the ClusterRole. It needs cluster-wide rights, so it is tested on the dev cluster during the rollout (huns8akihk step 10). The intake route's paths and passwords were tested with copies of the route on Traefik 2.11 and 3.6.

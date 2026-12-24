@@ -13,3 +13,4 @@ instead and name them. docs/upgrade-3.0.0.md
 {{- with $moved }}
 {{- fail (printf "glerp-monitoring 3.0.0: these settings moved to glerp-monitoring-agent (every cluster) or glerp-alerting-hub (production): %s. Remove them from this release's values and set them in those charts. docs/upgrade-3.0.0.md" (join ", " .)) }}
 {{- end }}
+{{- $_ := required "cluster.name is required: this cluster's name, the cluster label on every alert (the same in every chart on the cluster)" .Values.cluster.name }}

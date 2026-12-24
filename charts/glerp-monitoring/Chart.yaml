@@ -18,11 +18,13 @@ annotations:
     - kind: changed
       description: "An upgrade that still sets moved values (alertmanager, karma, vector, longhorn, ...) stops and names them, instead of ignoring them"
     - kind: changed
+      description: "cluster.name is required (the old default gl-dev2 is gone). It is the cluster label on every alert and the cluster of maintenance-window silences, the same in every chart on the cluster"
+    - kind: changed
       description: "Maintenance Admin needs nothing set by hand: sign-in is the Google sign-in (X-Forwarded-User from google-mfa; a NetworkPolicy lets only Traefik reach the pod), and ESO's Grafana generator makes its Grafana token. maintenanceAdmin.grafanaToken and auth.password are removed; auth.mode basic is a fallback with a password ESO generates into Vault"
     - kind: changed
       description: "Maintenance windows record who scheduled them, and their silences are limited to this cluster and go to the Alertmanager that delivers its alerts (production's, through the intake route, on other clusters)"
     - kind: fixed
-      description: "Deleting a maintenance window expires its Alertmanager silence again: the server called a path Alertmanager doesn't have (DELETE /api/v2/silences/<id>), so the silence ran to its end time"
+      description: "Deleting a maintenance window now expires its Alertmanager silence. The server called a path Alertmanager doesn't have (DELETE /api/v2/silences/<id>), so the silence ran to its end time"
 keywords:
   - monitoring
   - uptime

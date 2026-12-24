@@ -86,6 +86,7 @@ karma:
   image: ghcr.io/prymitive/karma:v0.134
   host: ""                   # e.g. alerts.greenllama.tech
   publicUrl: ""              # link in Telegram messages, e.g. https://alerts.greenllama.tech
+  externalDnsTarget: ""      # public DNS through external-dns, as Maintenance Admin (e.g. pec.greenllama.tech)
   middlewares:               # the sign-in in front of it
     - {name: google-mfa, namespace: traefik-system}
   authHeader: X-Forwarded-User   # who made a silence; set by the sign-in middleware
@@ -107,12 +108,17 @@ karma:
 #       maintenance windows from Maintenance Admin on the other clusters. Any sender can then
 #       make silences here; each is limited to its cluster by Maintenance Admin and shows in
 #       Karma with the user who made it.
-# Office network only: give the host an internal DNS record, no public one.
+# Office network only: give the host an internal DNS record. The route tells external-dns to
+# leave it alone, so it never gets a public record.
 ingest:
   enabled: false
   host: ""                   # e.g. ingest.greenllama.tech
   senders: [dev, management, harvester]
   silences: true
+  # Addresses allowed to call the route, e.g. the office and cluster networks. Needs Traefik
+  # 2.11 or later, and a Traefik that sees the caller's own address (host networking, or
+  # externalTrafficPolicy: Local). Empty: no address check (DNS and the passwords only).
+  allowedSourceRanges: []
   alertmanagerService: {name: rancher-monitoring-alertmanager, namespace: cattle-monitoring-system, port: 9093}
   # VictoriaMetrics of the glerp-monitoring release on this cluster. Empty name = no metrics path.
   victoriaMetricsService: {name: glerp-monitoring-victoriametrics, port: 8428}

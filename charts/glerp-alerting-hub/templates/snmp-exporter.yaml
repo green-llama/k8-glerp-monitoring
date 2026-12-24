@@ -1,8 +1,10 @@
 {{- if .Values.snmpExporter.enabled }}
 {{- $name := printf "%s-snmp-exporter" .Release.Name }}
+{{- $module := .Files.Get "files/snmp-idrac.yml" }}
+{{- if not $module }}{{ fail "files/snmp-idrac.yml is missing from the chart" }}{{ end }}
 # Server hardware health from the iDRACs over SNMPv3 (read-only user, auth + privacy).
-# Prometheus scrapes this exporter once per iDRAC (job "idrac-snmp" in the scrape-configs
-# Secret); rules are in prometheusrule-alerts-hardware.yaml. Setup: docs/idrac-snmp.md
+# Prometheus scrapes this exporter once per iDRAC (ScrapeConfig in scrapeconfig-idrac.yaml,
+# job "idrac-snmp"); rules are in prometheusrule-alerts-hardware.yaml. Setup: docs/idrac-snmp.md
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -12,7 +14,7 @@ metadata:
     {{- include "glerp-alerting-hub.labels" . | nindent 4 }}
 data:
   snmp.yml: |
-    {{- .Files.Get "files/snmp-idrac.yml" | nindent 4 }}
+    {{- $module | nindent 4 }}
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -34,7 +36,7 @@ spec:
         app.kubernetes.io/name: snmp-exporter
         app.kubernetes.io/instance: {{ .Release.Name }}
       annotations:
-        checksum/config: {{ .Files.Get "files/snmp-idrac.yml" | sha256sum }}
+        checksum/config: {{ $module | sha256sum }}
     spec:
       automountServiceAccountToken: false
       securityContext:

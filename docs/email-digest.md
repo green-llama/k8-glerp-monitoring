@@ -1,11 +1,14 @@
 # Email digest
 
-One scheduled email per cluster listing open problems that can wait until morning. By default it's sent
-every day at about 8 AM Central (9 AM in summer). **Nothing open means no email.** It never goes to Telegram or Slack; those keep
-only the urgent alerts they have now.
+One scheduled email listing open problems on every cluster that can wait until morning, each marked
+with its cluster. By default it's sent every day at about 8 AM Central (9 AM in summer). **Nothing open
+means no email.** It never goes to Telegram or Slack; those keep only the urgent alerts.
 
-On Mondays a second short email says alerting works. If it stops arriving, that cluster's alerts
-aren't reaching you.
+On Mondays a second short email says alerting works, with one line per cluster. If a cluster's line is
+missing, that cluster's alerts aren't reaching you.
+
+Since glerp-monitoring 3.0 the checks run on each cluster, in glerp-monitoring-agent (`emailDigest`).
+The email is sent by glerp-alerting-hub on production (`emailDigest`), which needs the same schedule.
 
 | Listed | When |
 |---|---|
@@ -17,12 +20,15 @@ aren't reaching you.
 | Volume | Over 90% full |
 | Backups can't be checked | Monitoring has lost sight of a backup type |
 
-A problem that fixes itself before the email is sent isn't listed, except a failed job. Settings are
-under `emailDigest:` in `values.yaml`.
+A problem that fixes itself before the email is sent isn't listed, except a failed job. Thresholds and
+which backups each cluster has are under `emailDigest:` in glerp-monitoring-agent; the schedule and
+`heartbeatDay` are in glerp-alerting-hub.
 
 ## Schedule
 
 `emailDigest.schedule` uses cron format: minute, hour, day of month, month, weekday. The time is **UTC**.
+Set the same schedule in glerp-alerting-hub and in every cluster's glerp-monitoring-agent: the agent's
+rules use it to decide what counts as failed since the last email.
 
 | Schedule | Sent |
 |---|---|
@@ -40,41 +46,32 @@ under `emailDigest:` in `values.yaml`.
 - The Monday "alerting works" email doesn't follow this schedule, only its time. Change the day with
   `heartbeatDay`.
 
-## Turn it on (dev or production)
+## Turn it on (each cluster)
 
 1. In Rancher: Apps > `rancher-monitoring` > Edit YAML. Merge the block at the end of this page.
    **Keep any DirectPV entry already in the `resources:` list**, or the drive capacity metrics stop.
-   Also check that `alertmanagerConfigMatcherStrategy.type` is `None` (see the README).
-2. Upgrade `glerp-monitoring` with `emailDigest.enabled: true`.
+2. glerp-monitoring-agent: `emailDigest.enabled: true` (the default), with `velero` and
+   `rancherBackup` set to what the cluster has.
 3. `kubectl -n cattle-monitoring-system rollout restart deployment rancher-monitoring-kube-state-metrics`
-4. To test the same day, set `schedule` to a time about 30 minutes ahead, then set it back.
+4. To test the same day, set `schedule` in the hub and the agent to a time about 30 minutes ahead,
+   then set both back.
 
 ## Rancher management cluster
 
-This chart isn't installed there. Install only the email digest parts:
+glerp-monitoring-agent is installed there through Rancher Apps, like on the other clusters, and sends
+its alerts to production ([rollout-production.md](rollout-production.md) step 8). No email settings
+or SMTP secret on this cluster any more.
 
 1. Check that monitoring is actually running first:
    `kubectl -n cattle-monitoring-system get deploy,sts`. From October to December 2026 every
    `rancher-monitoring` workload on this cluster was scaled to 0, so nothing alerted. Scale them
    back up (or upgrade the app) before going on.
-2. Do step 1 above, including the matcher strategy. This cluster has no `longhorn-crypto-*`
-   storage class; Prometheus and Grafana use plain `longhorn` here (they hold metrics, not client data).
-3. Create the `alertmanager-smtp-secret` secret (see the README).
-4. Render and review the templates, then apply them. Use production's email settings
-   (`helm -n cattle-monitoring-system get values glerp-monitoring` on production).
-   `authUsername` must be the account that owns the app password, and `from` the same account.
-   Using the recipient mailbox as the login fails with Gmail `535 Username and Password not accepted`.
-5. Change `app.kubernetes.io/managed-by: Helm` to `manual` in the rendered file, since Helm doesn't own these objects.
-
-```bash
-for t in alertmanager-config prometheusrule-alerts-email-digest email-digest-rbac; do
-  helm template glerp-monitoring charts/glerp-monitoring -s templates/$t.yaml \
-    --set cluster.name=rancher --set namespace=cattle-monitoring-system \
-    --set emailDigest.enabled=true --set emailDigest.velero=false --set emailDigest.rancherBackup=true \
-    --set alertmanager.email.smarthost=SERVER:587 --set alertmanager.email.to=RECIPIENT \
-    --set alertmanager.email.from=SENDER --set alertmanager.email.authUsername=SENDER   # SENDER = the app password's account
-done > digest-rancher.yaml
-```
+2. Do step 1 above. This cluster has no `longhorn-crypto-*` storage class; Prometheus and Grafana use
+   plain `longhorn` here (they hold metrics, not client data).
+3. Install the agent with `namespace: cattle-monitoring-system`, `emailDigest.rancherBackup: true`,
+   and `emailDigest.velero` only if the cluster runs Velero.
+4. Remove the 2.x objects applied by hand for the digest, and the cluster's own AlertmanagerConfig
+   and SMTP Secret (rollout step 8.4).
 
 ## Settings for `rancher-monitoring`
 

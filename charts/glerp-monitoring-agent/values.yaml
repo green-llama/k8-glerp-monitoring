@@ -75,7 +75,7 @@ glerpIssue:
 # ── Send this cluster's alerts to the central Alertmanager ───────────────────
 # Off on production (its Prometheus already uses the central Alertmanager). On the other
 # clusters, also add to Rancher Monitoring's values (README, "Alert forwarding"):
-#   prometheus.prometheusSpec.additionalAlertManagerConfigs: {name: glerp-alert-forwarding, key: alertmanagers.yaml}
+#   prometheus.prometheusSpec.additionalAlertManagerConfigsSecret: {name: glerp-alert-forwarding, key: alertmanagers.yaml}
 #   prometheus.prometheusSpec.secrets: [glerp-ingest-client]
 forwarding:
   enabled: false
@@ -88,13 +88,13 @@ forwarding:
 ingestClient:
   secretName: glerp-ingest-client
   username: ""               # this cluster's sender name: dev, management or harvester
-  # With ESO: read from Vault. On dev the password is copied once from production's Vault
-  # into dev's (README). Without ESO (management, Harvester): create the Secret by hand.
+  # With ESO: read from this cluster's Vault, property password. The hub generates the
+  # password in production's Vault; on dev it is copied once into dev's Vault at the same path
+  # (README, "Senders"). Without ESO (management, Harvester): create the Secret by hand.
   eso:
     enabled: false
     store: vault-backend
-    key: secret/data/glerp-monitoring/ingest
-    property: ""             # default: ingestClient.username
+    key: ""                  # default: secret/data/glerp-monitoring/ingest-<username>
 
 # ── Central logs: Vector (DaemonSet) ─────────────────────────────────────────
 # Needs hostPath mounts: the namespace must allow privileged pods. Customer application

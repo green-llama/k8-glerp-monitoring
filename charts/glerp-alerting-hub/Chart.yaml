@@ -14,7 +14,7 @@ annotations:
   artifacthub.io/prerelease: "true"
   artifacthub.io/changes: |
     - kind: added
-      description: "First release: alert routing for all clusters (cluster from each alert's label), Karma over that one Alertmanager, VictoriaLogs and log alerts, the intake route (alerts, maintenance silences, logs, remote write), iDRAC alerts, and every secret through ESO and Vault. docs/upgrade-3.0.0.md"
+      description: "First release: alert routing for all clusters (cluster from each alert's label), Karma over that one Alertmanager, VictoriaLogs and log alerts, the intake route (alerts, maintenance silences, logs, remote write; optional address filter), iDRAC alerts, and every secret through ESO and Vault. cluster.name is required. docs/upgrade-3.0.0.md"
 keywords:
   - alerting
   - alertmanager

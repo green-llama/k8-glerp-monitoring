@@ -5,14 +5,15 @@
 
 # ── Cluster identity ──────────────────────────────────────────────────────────
 cluster:
-  # Human-readable name used in alert annotations and dashboard titles.
-  name: gl-dev2
+  # Required. This cluster's name: the cluster label on every alert, the cluster matcher of
+  # maintenance windows, and dashboard titles. The same in every chart on the cluster.
+  name: ""
   # Base domain. Sites probed at https://<company>.<domain>/login
   domain: greenllama.tech
 
-# ── Namespace created by this chart ──────────────────────────────────────────
-# The chart creates this namespace on install and annotates it to survive
-# helm uninstall (preserves VictoriaMetrics PVC data).
+# ── Namespace for this chart's objects ───────────────────────────────────────
+# Not created by the chart, so helm uninstall never deletes it (or the VictoriaMetrics
+# volume in it). Create it before the first install.
 namespace: glerp-monitoring
 
 # ── Prometheus namespace ───────────────────────────────────────────────────────

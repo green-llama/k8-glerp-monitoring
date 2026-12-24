@@ -84,6 +84,12 @@ kind: IngressRoute
 metadata:
   name: {{ $name }}
   namespace: {{ $.Values.routes.namespace }}
+  {{- with $.Values.karma.externalDnsTarget }}
+  annotations:
+    # external-dns makes the public record, as for Maintenance Admin.
+    external-dns.alpha.kubernetes.io/hostname: {{ $.Values.karma.host }}
+    external-dns.alpha.kubernetes.io/target: {{ . }}
+  {{- end }}
   labels:
     {{- include "glerp-alerting-hub.labels" $ | nindent 4 }}
 spec:

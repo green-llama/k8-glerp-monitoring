@@ -1,11 +1,16 @@
 {{- if .Values.forwarding.enabled }}
 {{- $user := required "ingestClient.username is required for alert forwarding" .Values.ingestClient.username }}
 {{- /*
-Prometheus alertmanager_config for Rancher Monitoring's additionalAlertManagerConfigs: send
+Prometheus alertmanager_config, referenced from Rancher Monitoring's values as
+prometheus.prometheusSpec.additionalAlertManagerConfigsSecret: send
 this cluster's alerts to the central Alertmanager through the intake route
 (POST https://<host>/alertmanager/api/v2/alerts, basic auth). The password is read from the
 intake client Secret, which Prometheus mounts at /etc/prometheus/secrets/<name>/ when it is
 listed in prometheusSpec.secrets. Alerts without a cluster label get this cluster's name.
+
+InfoInhibitor stays in this cluster. Rancher's Alertmanager config mutes info alerts that share
+a namespace with an InfoInhibitor, matching on namespace only. Forwarded, this cluster's
+InfoInhibitor would mute other clusters' info alerts in a namespace of the same name.
 */}}
 apiVersion: v1
 kind: Secret
@@ -27,6 +32,9 @@ stringData:
       static_configs:
         - targets: [{{ printf "%s:443" .Values.forwarding.host | quote }}]
       alert_relabel_configs:
+        - source_labels: [alertname]
+          regex: InfoInhibitor
+          action: drop
         - source_labels: [cluster]
           regex: ""
           target_label: cluster

@@ -126,7 +126,7 @@ In Rancher UI → Apps → rancher-monitoring → Edit YAML (once):
   prometheus:
     prometheusSpec:
       secrets: [{{ .Values.ingestClient.secretName }}]
-      additionalAlertManagerConfigs:
+      additionalAlertManagerConfigsSecret:
         name: {{ .Values.forwarding.secretName }}
         key: alertmanagers.yaml
 {{- if not .Values.ingestClient.eso.enabled }}
