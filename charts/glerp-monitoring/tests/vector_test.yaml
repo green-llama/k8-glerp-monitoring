@@ -75,3 +75,35 @@ tests:
           message: "customer data"
           kubernetes.pod_namespace: ciclo
     no_outputs_from: [k8s_system]
+  - name: Rancher audit sidecar is kept out of the general pod logs
+    inputs:
+      - insert_at: k8s_system
+        type: log
+        log_fields:
+          message: '{"auditID":"a1","requestURI":"/v3/users"}'
+          kubernetes.pod_namespace: cattle-system
+          kubernetes.container_name: rancher-audit-log
+    no_outputs_from: [k8s_system]
+  - name: Rancher audit event keeps allow-listed metadata only
+    inputs:
+      - insert_at: rancher_audit_shape
+        type: log
+        log_fields:
+          message: '{"auditID":"a1","requestURI":"/v3/tokens","user":{"name":"u-abc12","group":["system:authenticated"]},"method":"POST","responseCode":201,"requestTimestamp":"2026-12-24T00:00:00Z","requestHeader":{"Cookie":["R_SESS=x"]},"responseHeader":{"Set-Cookie":["y"]},"requestBody":{"password":"c2VjcmV0"},"responseBody":{"token":"t"}}'
+          kubernetes.pod_node_name: prd-pec-rn01
+          timestamp: "2026-12-24T00:00:05Z"
+    outputs:
+      - extract_from: rancher_audit_shape
+        conditions:
+          - type: vrl
+            source: |
+              assert!(!exists(.requestBody), "request body must be dropped")
+              assert!(!exists(.responseBody), "response body must be dropped")
+              assert!(!exists(.requestHeader), "headers must be dropped")
+              assert!(!exists(.responseHeader), "headers must be dropped")
+              assert!(!exists(.kubernetes))
+              assert_eq!(.log_source, "rancher-audit")
+              assert_eq!(.host, "prd-pec-rn01")
+              assert_eq!(.responseCode, 201)
+              assert_eq!(.timestamp, "2026-12-24T00:00:00Z")
+              assert_eq!(.message, "POST /v3/tokens by u-abc12")

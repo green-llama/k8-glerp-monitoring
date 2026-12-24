@@ -33,8 +33,14 @@ With only the local Alertmanager, leave `existingConfigSecret` empty and the cha
 Karma reaches the other Alertmanagers through Rancher's cluster proxy. Nothing new is exposed on those clusters.
 
 ```
-https://<rancher>/k8s/clusters/<cluster-id>/api/v1/namespaces/cattle-monitoring-system/services/http:rancher-monitoring-alertmanager:9093/proxy/
+https://<rancher-internal>/k8s/clusters/<cluster-id>/api/v1/namespaces/cattle-monitoring-system/services/http:rancher-monitoring-alertmanager:9093/proxy/
 ```
+
+**Which Rancher address.** Don't use the public hostname (rancher.greenllama.tech). It goes through the Cloudflare tunnel, and every request through it, API tokens included, must pass Cloudflare Access. Use Rancher's **internal address** on the office network instead: the same name or address staff use for emergency access, which reaches the Rancher ingress directly. Two reasons:
+- Karma keeps working when the internet link is down. That is when the outage alerts matter most.
+- No Cloudflare service token to create, store and rotate.
+
+If the internal address's certificate isn't signed by a public CA, add the CA as a `ca.crt` key in the same Secret and set `tls: {ca: /etc/karma/ca.crt}` on those server entries (the whole Secret is mounted at `/etc/karma`). Don't turn verification off. Only if Karma can't reach the internal address, use a Cloudflare Access service token instead: add `CF-Access-Client-Id` and `CF-Access-Client-Secret` to the server's `headers`, from the same ExternalSecret.
 
 One Rancher token works for all clusters (owner, one Change Management task):
 
@@ -47,8 +53,8 @@ One Rancher token works for all clusters (owner, one Change Management task):
 4. Sign in as `karma-reader`. Create an API key with no cluster scope and an expiry (e.g. 1 year), and store it in Vault, e.g. `secret/glerp-monitoring/karma` key `rancher_token`.
 5. Check it from a workstation. The first command should return JSON; the second should be refused:
    ```bash
-   curl -s -H "Authorization: Bearer $TOKEN" "https://<rancher>/k8s/clusters/<id>/api/v1/namespaces/cattle-monitoring-system/services/http:rancher-monitoring-alertmanager:9093/proxy/api/v2/status"
-   curl -s -o /dev/null -w '%{http_code}\n' -H "Authorization: Bearer $TOKEN" "https://<rancher>/k8s/clusters/<id>/api/v1/namespaces/default/pods"   # expect 403
+   curl -s -H "Authorization: Bearer $TOKEN" "https://<rancher-internal>/k8s/clusters/<id>/api/v1/namespaces/cattle-monitoring-system/services/http:rancher-monitoring-alertmanager:9093/proxy/api/v2/status"
+   curl -s -o /dev/null -w '%{http_code}\n' -H "Authorization: Bearer $TOKEN" "https://<rancher-internal>/k8s/clusters/<id>/api/v1/namespaces/default/pods"   # expect 403
    ```
 
 Then let ESO build Karma's whole config as a Secret, so the token never appears in values:
@@ -70,7 +76,7 @@ spec:
             servers:
               - {name: prod, uri: "http://rancher-monitoring-alertmanager.cattle-monitoring-system.svc:9093", proxy: true, timeout: 20s}
               - name: dev
-                uri: "https://<rancher>/k8s/clusters/<dev-id>/api/v1/namespaces/cattle-monitoring-system/services/http:rancher-monitoring-alertmanager:9093/proxy"
+                uri: "https://<rancher-internal>/k8s/clusters/<dev-id>/api/v1/namespaces/cattle-monitoring-system/services/http:rancher-monitoring-alertmanager:9093/proxy"
                 proxy: true
                 timeout: 20s
                 headers: {Authorization: "Bearer {{ .token }}"}
@@ -102,4 +108,4 @@ Karma sits behind the same Google sign-in middleware as Maintenance Admin (`goog
 
 - Karma v0.134 ran with the chart's rendered config. It read the dev cluster's real Alertmanager (read-only) and a test Alertmanager running the chart's routing config.
 - The two Alertmanagers' alerts showed together with the default filters. A silence made in Karma reached the test Alertmanager.
-- The Rancher proxy and token haven't been tested yet: making the token needs Rancher admin. That is part of the production rollout.
+- The Rancher proxy and token haven't been tested yet: making the token needs Rancher admin. That is part of the production rollout, through Rancher's internal address.

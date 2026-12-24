@@ -12,13 +12,14 @@ All three are off by default (`victoriaLogs.enabled`, `victoriaLogs.alerts.enabl
 | Store | Holds | Kept |
 |---|---|---|
 | `vlogs` | pod logs from the system namespaces (`vector.namespaces`: kube-system, Rancher, Longhorn, Velero, Traefik, Vault, ESO, cert-manager, Istio, glerp-monitoring) | 90 days |
-| `vlogs-audit` | Kubernetes API audit log (control-plane nodes); sshd, sudo and su from each node's journal | 1 year |
+| `vlogs-audit` | Kubernetes API audit log (control-plane nodes); Rancher's API audit log (management cluster, `rancher-audit-log` sidecar); sshd, sudo and su from each node's journal | 1 year |
 
 VictoriaLogs has one retention period per instance, which is why there are two stores. Each store also deletes its oldest data before its volume is 85 % full (`victoriaLogs.maxDiskUsagePercent`), whatever the retention.
 
 **Not collected:**
 - Customer site logs. Pods in customer namespaces are dropped at the collector, and Vector's unit tests check this.
 - Request and response bodies from the audit log. Vector keeps the metadata only: who, what verb, which object, result code. It deletes `requestObject` and `responseObject` before sending, so Secret and ConfigMap contents never reach the store. This holds whatever level the cluster's audit policy logs at, and a unit test checks it.
+- Request and response bodies and headers from Rancher's audit log. Vector keeps an allow-list of metadata fields (audit ID, URI, user, verb/method, response code, timestamps, source address) and drops everything else, whatever `AUDIT_LEVEL` Rancher runs at. A unit test checks this too.
 
 Both stores use the encrypted StorageClass (`victoriaLogs.storageClass`, default `longhorn-crypto-mariadb-rwo`).
 
@@ -52,7 +53,7 @@ vector:
 
 Vector needs host paths (`/var/log`, the RKE2 audit log, the journal), runs as root with only `DAC_READ_SEARCH`, and needs a ClusterRole to read pod and namespace metadata. The namespace must allow privileged pods: Pod Security level `privileged`, or no PSA enforce label.
 
-The API audit log exists only if the cluster writes one. That is G-10 part 1: the RKE2 audit policy, rolled out dev → mgmt → prod. Until then the audit file source simply finds nothing.
+The API audit log exists only if the cluster writes one. That is G-10 part 1 (PROJ-0032 card psev6ftvi0): the RKE2 audit policy, rolled out dev → mgmt → prod. Until then the audit file source simply finds nothing. The same card turns on Rancher's own API audit log (Rancher chart: `auditLog.level: 1`, `auditLog.destination: sidecar`, plus `auditLog.enabled: true` on chart versions that have it). Vector picks up its sidecar output on the management cluster with no extra setting.
 
 ### 2. Other clusters (dev, Rancher management)
 
@@ -110,8 +111,8 @@ A Grafana data source behind Google sign-in comes next, so staff can search with
 
 ## How it was tested (2026-12-24, dev, namespace glerp-alerting-dev)
 
-- `vector validate` on the rendered config for each combination: default, without the journal, without the audit log, and with remote sinks plus basic auth. `vector test` passes `tests/vector_test.yaml` (5 tests; see `charts/glerp-monitoring/tests/README.md`).
+- `vector validate` on the rendered config for each combination: default, without the journal, without the audit log, and with remote sinks plus basic auth. `vector test` passes `tests/vector_test.yaml` (7 tests; see `charts/glerp-monitoring/tests/README.md`).
 - Both stores ran on 2 Gi encrypted volumes, alongside vmalert pointed at a test Alertmanager. A test Vector ran the chart's transforms over sample audit and SSH lines from a ConfigMap.
 - In the store, the audit events had metadata only. A search for the sample password found nothing.
-- `SSHLoginFailuresHigh` fired from the samples. Two test rules (1-minute interval, same queries) fired, reached the test Alertmanager, and sent their email to the test inbox (Mailpit).
+- The built-in rules `SSHLoginFailuresHigh` and `SecretsOrPermissionsChangedByPerson` fired from the samples, each at its first aligned run. The second fired once for each change made by a person and ignored the system account's read. Both reached the test Alertmanager on the email route. Two test rules (1-minute interval, same queries) also sent their email to the test inbox (Mailpit). `SSHRootLogin` was loaded but not triggered (no root login in the samples).
 - **Not yet run on real nodes:** the Vector DaemonSet with host paths and the ClusterRole, and the ingest route. They need cluster-wide rights, so they are tested on the dev cluster during the 2.7.0 dev release.

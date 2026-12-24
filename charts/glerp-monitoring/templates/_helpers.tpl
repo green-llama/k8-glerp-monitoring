@@ -249,7 +249,35 @@ transforms:
   k8s_system:
     type: filter
     inputs: [src_k8s]
-    condition: 'includes({{ toJson $v.namespaces }}, .kubernetes.pod_namespace)'
+    condition: 'includes({{ toJson $v.namespaces }}, .kubernetes.pod_namespace) && !(.kubernetes.pod_namespace == "cattle-system" && .kubernetes.container_name == "rancher-audit-log")'
+  # Rancher's own API audit log: the rancher-audit-log sidecar prints it to stdout. It goes
+  # to the audit store, not with the other pod logs.
+  rancher_audit_src:
+    type: filter
+    inputs: [src_k8s]
+    condition: '.kubernetes.pod_namespace == "cattle-system" && .kubernetes.container_name == "rancher-audit-log"'
+  rancher_audit_shape:
+    type: remap
+    inputs: [rancher_audit_src]
+    source: |
+      node = .kubernetes.pod_node_name
+      ts = .timestamp
+      ev, err = parse_json(.message)
+      if err != null || !is_object(ev) { abort }
+      # Allow-list: keep named metadata fields only. Bodies and headers (whatever the
+      # Rancher version calls them) never reach the store.
+      . = {}
+      for_each(["auditID", "requestURI", "sourceIPs", "remoteAddr", "user", "verb", "method", "stage", "responseCode", "requestTimestamp", "responseTimestamp", "stageTimestamp"]) -> |_i, k| {
+        val = get(ev, [k]) ?? null
+        if val != null { . = set!(., [k], val) }
+      }
+      .log_source = "rancher-audit"
+      .cluster = {{ .Values.cluster.name | quote }}
+      .host = node
+      .timestamp = .requestTimestamp || .stageTimestamp || ts
+      who = string(.user.name) ?? string(.user.username) ?? "?"
+      what = string(.verb) ?? string(.method) ?? "?"
+      .message = join([what, string(.requestURI) ?? "?", "by", who], " ")
   k8s_shape:
     type: remap
     inputs: [k8s_system]
@@ -310,10 +338,9 @@ sinks:
       _time_field: timestamp
       _stream_fields: log_source,cluster,namespace,container
     {{- include "glerp-monitoring.vectorSinkCommon" . | nindent 4 }}
-  {{- if or $v.auditLog.enabled $v.journald.enabled }}
   to_audit:
     type: elasticsearch
-    inputs: [{{ if $v.auditLog.enabled }}audit_shape{{ end }}{{ if and $v.auditLog.enabled $v.journald.enabled }}, {{ end }}{{ if $v.journald.enabled }}auth_shape{{ end }}]
+    inputs: [rancher_audit_shape{{ if $v.auditLog.enabled }}, audit_shape{{ end }}{{ if $v.journald.enabled }}, auth_shape{{ end }}]
     endpoints: [{{ printf "%s/insert/elasticsearch/" (trimSuffix "/" $audit) | quote }}]
     api_version: v8
     compression: gzip
@@ -323,7 +350,6 @@ sinks:
       _time_field: timestamp
       _stream_fields: log_source,cluster,host
     {{- include "glerp-monitoring.vectorSinkCommon" . | nindent 4 }}
-  {{- end }}
 {{- end }}
 
 {{- define "glerp-monitoring.vectorSinkCommon" -}}
