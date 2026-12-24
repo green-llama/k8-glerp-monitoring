@@ -114,14 +114,17 @@ spec:
                       --post-file=/tmp/zap-metrics.txt \
                       "${PUSHGW}/metrics/job/zap/target/${TARGET_NAME}" \
                       && echo "Pushed to ${PUSHGW}/metrics/job/zap/target/${TARGET_NAME}" \
-                      || echo "WARNING: Pushgateway push failed — scan results not in Grafana"
+                      || { echo "ERROR: Pushgateway push failed, so the results are not in Grafana. Failing the run."; exit 1; }
 
                     echo "--- Step 3: Verify Pushgateway received metrics ---"
                     wget -qO- "${PUSHGW}/metrics" 2>/dev/null \
                       | grep "^zap_" \
                       || echo "WARNING: zap_ metrics not visible in Pushgateway response"
                   else
-                    echo "WARNING: JSON not found at ${JSON_FILE} — metrics not pushed"
+                    # No report means ZAP could not scan (for example the site timed out). Fail the
+                    # run, so it is retried once and then reported by JobFailed in the email digest.
+                    echo "ERROR: no report at ${JSON_FILE}: the scan did not complete. Failing the run."
+                    exit 1
                   fi
 
                   echo "=== ZAP scan complete: ${TARGET_NAME} ==="
