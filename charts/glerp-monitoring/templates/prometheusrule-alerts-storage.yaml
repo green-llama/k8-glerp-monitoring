@@ -224,3 +224,22 @@ spec:
               {{ "{{" }} $labels.instance {{ "}}" }} is using
               {{ "{{" }} $value | printf "%.1f" {{ "}}" }}% of capacity
               (threshold: {{ .Values.alerts.nodeFilesystemCriticalPct }}%).
+
+        # The two alerts above need node-exporter's filesystem collector. When it fails, they
+        # go quiet instead of firing, so watch the collector itself.
+        - alert: NodeFilesystemMetricsMissing
+          expr: node_scrape_collector_success{collector="filesystem"} == 0
+          for: 30m
+          labels:
+            severity: warning
+            alert_type: storage
+            cluster: {{ .Values.cluster.name | quote }}
+          annotations:
+            {{- include "glerp-monitoring.issueLink" $ }}
+            summary: >-
+              No disk metrics from {{ "{{" }} $labels.instance {{ "}}" }}
+            description: >-
+              node-exporter's filesystem collector has failed on
+              {{ "{{" }} $labels.instance {{ "}}" }} for 30 minutes, so the disk-space
+              alerts cannot fire for this node. The node-exporter pod log names the error.
+              See "Node disk metrics" in the README.

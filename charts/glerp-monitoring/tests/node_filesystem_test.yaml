@@ -1,0 +1,26 @@
+rule_files: [t-storage-alerts.yaml]
+evaluation_interval: 1m
+tests:
+  # Collector fails on one node: the disk alerts can't see it, so this one fires after 30 min.
+  # A node whose collector works stays quiet, and so does a short failure.
+  - interval: 1m
+    input_series:
+      - series: 'node_scrape_collector_success{collector="filesystem",instance="node-a"}'
+        values: '0x40'
+      - series: 'node_scrape_collector_success{collector="filesystem",instance="node-b"}'
+        values: '1x40'
+      - series: 'node_scrape_collector_success{collector="filesystem",instance="node-c"}'
+        values: '0x10 1x30'
+      - series: 'node_scrape_collector_success{collector="uname",instance="node-a"}'
+        values: '1x40'
+    alert_rule_test:
+      - eval_time: 29m
+        alertname: NodeFilesystemMetricsMissing
+        exp_alerts: []
+      - eval_time: 31m
+        alertname: NodeFilesystemMetricsMissing
+        exp_alerts:
+          - exp_labels: {severity: warning, alert_type: storage, cluster: gl-dev2, collector: filesystem, instance: node-a}
+            exp_annotations:
+              summary: "No disk metrics from node-a"
+              description: "node-exporter's filesystem collector has failed on node-a for 30 minutes, so the disk-space alerts cannot fire for this node. The node-exporter pod log names the error. See \"Node disk metrics\" in the README."

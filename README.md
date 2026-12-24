@@ -118,6 +118,30 @@ discovers this ConfigMap and provisions the VictoriaMetrics datasource automatic
 datasource configuration required. Ensure `grafana.sidecar.datasources.enabled: true` is set in
 your rancher-monitoring values (it is enabled by default).
 
+#### Node disk metrics
+
+The node disk alerts (`NodeFilesystemSpaceWarning`, `NodeFilesystemSpaceCritical`) need
+node-exporter's filesystem collector. On nodes where SELinux is enforcing, Rancher Monitoring's
+node-exporter cannot open `/host/proc/1/mountinfo`, so it reports no `node_filesystem_*`
+metrics and those alerts never fire. Its log shows
+`collector failed name=filesystem err="open /host/proc/1/mountinfo: permission denied"`,
+and `NodeFilesystemMetricsMissing` fires.
+
+Add this to the rancher-monitoring values (Apps → Installed Apps → rancher-monitoring →
+Edit/Upgrade → Edit YAML). The chart's other security settings stay as they are:
+
+```yaml
+prometheus-node-exporter:
+  containerSecurityContext:
+    seLinuxOptions:
+      type: spc_t
+```
+
+`spc_t` lifts SELinux confinement for node-exporter only. The pod still runs as an unprivileged
+user with a read-only root filesystem, and every host path is mounted read-only. Keep the setting
+in the chart values, not in an SELinux module installed on each node: a node rebuild drops a
+module, and the disk alerts go quiet again with no warning.
+
 ### Step 3 — Verify the base install
 
 Within ~60 seconds of saving the rancher-monitoring values:
