@@ -1,0 +1,55 @@
+# Generator input for the Dell iDRAC module (iDRAC7/8/9, IDRAC-MIB-SMIv2).
+# Output (snmp.yml) is committed in the glerp-monitoring chart. Credentials are placeholders
+# expanded from environment variables at runtime (--config.expand-environment-variables).
+auths:
+  idrac_v3:
+    version: 3
+    security_level: authPriv
+    username: ${SNMP_USERNAME}
+    password: ${SNMP_AUTH_PASSWORD}
+    auth_protocol: SHA
+    priv_protocol: AES
+    priv_password: ${SNMP_PRIV_PASSWORD}
+modules:
+  dell_idrac:
+    walk:
+      - systemServiceTag
+      - systemModelName
+      - globalSystemStatus
+      - systemLCDStatus
+      - globalStorageStatus
+      - systemPowerState
+      - powerSupplyStatus
+      - temperatureProbeStatus
+      - temperatureProbeReading
+      - coolingDeviceStatus
+      - coolingDeviceReading
+      - memoryDeviceStatus
+      - physicalDiskComponentStatus
+      - virtualDiskComponentStatus
+      - controllerComponentStatus
+    lookups:
+      - source_indexes: [powerSupplychassisIndex, powerSupplyIndex]
+        lookup: powerSupplyLocationName
+        drop_source_indexes: true
+      - source_indexes: [temperatureProbechassisIndex, temperatureProbeIndex]
+        lookup: temperatureProbeLocationName
+        drop_source_indexes: true
+      - source_indexes: [coolingDevicechassisIndex, coolingDeviceIndex]
+        lookup: coolingDeviceLocationName
+        drop_source_indexes: true
+      - source_indexes: [memoryDevicechassisIndex, memoryDeviceIndex]
+        lookup: memoryDeviceLocationName
+        drop_source_indexes: true
+      - source_indexes: [physicalDiskNumber]
+        lookup: physicalDiskDisplayName
+        drop_source_indexes: true
+      - source_indexes: [virtualDiskNumber]
+        lookup: virtualDiskDisplayName
+        drop_source_indexes: true
+      - source_indexes: [controllerNumber]
+        lookup: controllerDisplayName
+        drop_source_indexes: true
+    overrides:
+      systemServiceTag: {type: DisplayString}
+      systemModelName: {type: DisplayString}

@@ -1,0 +1,41 @@
+rule_files: [t-hardware-alerts.yaml]
+evaluation_interval: 1m
+tests:
+  - interval: 1m
+    input_series:
+      - series: 'globalSystemStatus{job="idrac-snmp",host="ds730-0",instance="192.0.2.50"}'
+        values: '3 3 5x20'
+      - series: 'powerSupplyStatus{job="idrac-snmp",host="ds730-0",instance="192.0.2.50",powerSupplyLocationName="PS2 Status"}'
+        values: '3 3 5x20'
+      - series: 'powerSupplyStatus{job="idrac-snmp",host="ds730-0",instance="192.0.2.50",powerSupplyLocationName="PS1 Status"}'
+        values: '3x22'
+      - series: 'up{job="idrac-snmp",host="ds620-1",instance="192.0.2.52"}'
+        values: '1 0x20'
+    alert_rule_test:
+      - eval_time: 4m           # inside the 5m "for": nothing yet
+        alertname: ServerHardwareCritical
+        exp_alerts: []
+      - eval_time: 8m
+        alertname: ServerHardwareCritical
+        exp_alerts:
+          - exp_labels: {severity: critical, page: telegram, alert_type: hardware, job: idrac-snmp, host: ds730-0, instance: 192.0.2.50}
+            exp_annotations:
+              summary: "Server ds730-0: hardware CRITICAL"
+              description: "The iDRAC reports overall status critical. Open the iDRAC to see which part, and check the other hardware alerts for this server."
+      - eval_time: 8m
+        alertname: ServerPowerSupplyProblem
+        exp_alerts:
+          - exp_labels: {severity: warning, alert_type: hardware, job: idrac-snmp, host: ds730-0, instance: 192.0.2.50, powerSupplyLocationName: "PS2 Status"}
+            exp_annotations:
+              summary: "Server ds730-0: power supply PS2 Status"
+              description: "Power supply status is critical: failed, unplugged or lost redundancy. The server now depends on a single supply."
+      - eval_time: 10m
+        alertname: IdracUnreachable
+        exp_alerts: []
+      - eval_time: 17m
+        alertname: IdracUnreachable
+        exp_alerts:
+          - exp_labels: {severity: warning, alert_type: hardware, job: idrac-snmp, host: ds620-1, instance: 192.0.2.52}
+            exp_annotations:
+              summary: "iDRAC of ds620-1 not answering SNMP"
+              description: "No hardware readings for 15 minutes: iDRAC down or rebooting, network problem, SNMP turned off, or the SNMPv3 user/IP filter changed. Hardware faults on this server would go unnoticed."

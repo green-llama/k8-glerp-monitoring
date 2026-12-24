@@ -1,6 +1,7 @@
 {{- if .Values.emailDigest.enabled }}
 {{- $times := include "glerp-monitoring.emailDigestTimes" . | fromYaml }}
 {{- $backupAge := mul .Values.emailDigest.backupMaxAgeHours 3600 }}
+{{- $lookback := add (mul (int $times.maxGapDays) 24) 1 }}
 apiVersion: monitoring.coreos.com/v1
 kind: PrometheusRule
 metadata:
@@ -29,21 +30,22 @@ spec:
         {{- if .Values.emailDigest.velero }}
         # Missed/NeverSucceeded look only at schedules that still exist. Velero keeps reporting a
         # deleted tenant until its last backup expires.
-        # Any backup in the last 25 hours that ended Failed or PartiallyFailed, scheduled or
-        # manual, even if a later run succeeded. 25h keeps it open until the next digest.
+        # Any backup that ended Failed or PartiallyFailed, scheduled or manual, even if a later
+        # run succeeded. The look-back is the longest gap between digests + 1h (25h for a
+        # daily digest), so every failure is still open when the next digest goes out.
         # (Until 2.6.x this looked only at the latest run of each schedule, so a partial
         # failure followed by a good run could clear before anyone saw it.)
         - alert: VeleroBackupFailed
           expr: |
-            sum by (schedule) (increase(velero_backup_failure_total[25h]))
-            + sum by (schedule) (increase(velero_backup_partial_failure_total[25h]))
+            sum by (schedule) (increase(velero_backup_failure_total[{{ $lookback }}h]))
+            + sum by (schedule) (increase(velero_backup_partial_failure_total[{{ $lookback }}h]))
             >= 1
           for: 5m
           labels: {severity: warning, alert_type: emaildigest}
           annotations:
             {{- include "glerp-monitoring.issueLink" $ | nindent 12 }}
             summary: "Backup failed or incomplete: {{ `{{ if $labels.schedule }}{{ $labels.schedule }}{{ else }}manual backup{{ end }}` }}"
-            description: "{{ `{{ $value | printf \"%.0f\" }}` }} backup(s) in the last 25 hours ended Failed or PartiallyFailed. Check: kubectl -n velero get backups.velero.io, then velero backup describe NAME --details"
+            description: "{{ `{{ $value | printf \"%.0f\" }}` }} backup(s) in the last {{ $lookback }} hours ended Failed or PartiallyFailed. Check: kubectl -n velero get backups.velero.io, then velero backup describe NAME --details"
         - alert: VeleroBackupMissed
           expr: |
             (time() - max by (schedule) (velero_backup_last_successful_timestamp{schedule!=""}) > {{ $backupAge }})

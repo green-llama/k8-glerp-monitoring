@@ -432,6 +432,25 @@ karma:
     requests: {cpu: 10m, memory: 32Mi}
     limits: {memory: 128Mi}
 
+# ── Server hardware: iDRAC over SNMPv3 ───────────────────────────────────────
+# Prometheus snmp_exporter polls each iDRAC (Dell IDRAC-MIB) for overall status, power
+# supplies, fans, temperatures, memory, disks and RAID. Install on ONE cluster (production).
+# Needs on every iDRAC: SNMP agent on, SNMPv3 only, a read-only user with SHA + AES, and the
+# iDRAC IP filter limited to the cluster nodes. Setup: docs/idrac-snmp.md
+# Credentials Secret in .Values.namespace, keys SNMP_USERNAME, SNMP_AUTH_PASSWORD, SNMP_PRIV_PASSWORD
+# (e.g. from Vault via ExternalSecret). Never put them in values.
+snmpExporter:
+  enabled: false
+  image: prom/snmp-exporter:v0.31.0
+  credentialsSecret: idrac-snmp-credentials
+  scrapeInterval: 60s
+  scrapeTimeout: 50s       # older iDRACs answer slowly; keep below scrapeInterval
+  targets: []
+  #  - {name: ds730-0, address: 10.0.0.50}
+  resources:
+    requests: {cpu: 10m, memory: 32Mi}
+    limits: {memory: 128Mi}
+
 # ── Links from alerts to GLerp ────────────────────────────────────────────────
 # Adds a "glerp_issue" annotation (a URL) to GLerp rules; Karma shows it as an action, which
 # opens a new GLerp Issue with the subject filled in. Empty baseUrl = no link.

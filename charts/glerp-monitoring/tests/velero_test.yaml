@@ -1,0 +1,51 @@
+rule_files: [t-email-digest-alerts.yaml]
+evaluation_interval: 1m
+tests:
+  # A partial failure at 02:00, then a good run 24h later: the alert must still be open the
+  # next morning (old rule looked only at the latest run and cleared at once).
+  - interval: 1h
+    input_series:
+      - series: 'velero_backup_partial_failure_total{schedule="ciclo-daily"}'
+        values: '0 0 1+0x40'           # 1 partial failure at t=2h, counter stays at 1
+      - series: 'velero_backup_failure_total{schedule="ciclo-daily"}'
+        values: '0x42'
+      - series: 'velero_backup_partial_failure_total{schedule=""}'
+        values: '0x42'
+      - series: 'velero_backup_failure_total{schedule=""}'
+        values: '0x42'
+    alert_rule_test:
+      - eval_time: 1h
+        alertname: VeleroBackupFailed
+        exp_alerts: []
+      - eval_time: 12h
+        alertname: VeleroBackupFailed
+        exp_alerts:
+          - exp_labels: {severity: warning, alert_type: emaildigest, schedule: ciclo-daily}
+            exp_annotations:
+              summary: "Backup failed or incomplete: ciclo-daily"
+              description: "1 backup(s) in the last 25 hours ended Failed or PartiallyFailed. Check: kubectl -n velero get backups.velero.io, then velero backup describe NAME --details"
+      - eval_time: 25h           # still open at the same time next day (next digest)
+        alertname: VeleroBackupFailed
+        exp_alerts:
+          - exp_labels: {severity: warning, alert_type: emaildigest, schedule: ciclo-daily}
+            exp_annotations:
+              summary: "Backup failed or incomplete: ciclo-daily"
+              description: "1 backup(s) in the last 25 hours ended Failed or PartiallyFailed. Check: kubectl -n velero get backups.velero.io, then velero backup describe NAME --details"
+      - eval_time: 28h           # gone once the failure is older than the look-back
+        alertname: VeleroBackupFailed
+        exp_alerts: []
+  # A failed manual backup (no schedule label value)
+  - interval: 1h
+    input_series:
+      - series: 'velero_backup_failure_total{schedule=""}'
+        values: '0 1+0x10'
+      - series: 'velero_backup_partial_failure_total{schedule=""}'
+        values: '0x11'
+    alert_rule_test:
+      - eval_time: 3h
+        alertname: VeleroBackupFailed
+        exp_alerts:
+          - exp_labels: {severity: warning, alert_type: emaildigest}   # empty schedule label = absent
+            exp_annotations:
+              summary: "Backup failed or incomplete: manual backup"
+              description: "1 backup(s) in the last 25 hours ended Failed or PartiallyFailed. Check: kubectl -n velero get backups.velero.io, then velero backup describe NAME --details"
