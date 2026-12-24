@@ -11,6 +11,7 @@ Each cluster's upgrade is a Change Management task (PROJ-0034), approved before 
 | **DirectPV is scraped again** | The PodMonitor no longer uses `directpv.podSelectorValue` (its per-install suffix was stale on dev, so DirectPV volume usage had never been collected there). DirectPV usage panels fill in, and DirectPVDriveSpaceWarning can fire for the first time. On dev no volume is above 1 %; check production before upgrading (below). Remove `directpv.podSelectorKey`/`podSelectorValue` from your values; they are ignored. |
 | **DirectPVDriveSpaceWarning text** | Names the volume (`volumeID`) instead of an empty "drive". |
 | **Node filesystem rules** | Also ignore `ramfs` (systemd credential mounts, size 0). No alert changes. |
+| **VictoriaMetrics CPU limit 1** | Default raised from 200m (it was throttled and slow to answer). The pod restarts once on upgrade. If your values set `victoriaMetrics.resources`, they still win. |
 
 Everything else in 2.7.0 is **off by default**: Karma, healthchecks.io, iDRAC SNMP, VictoriaLogs, vmalert log alerts, Vector, and the GLerp Issue link (`glerpIssue.baseUrl`).
 

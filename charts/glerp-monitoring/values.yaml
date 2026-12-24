@@ -69,7 +69,8 @@ victoriaMetrics:
       cpu: 10m
       memory: 64Mi
     limits:
-      cpu: 200m
+      # 200m throttled about 13 % of the time on dev and trivial queries took 2-9 s (2026-12-24).
+      cpu: "1"
       memory: 256Mi
 
 # ── Internet connectivity probes ───────────────────────────────────────────────
