@@ -51,7 +51,7 @@ q 'count%20by%20(alertname%2Cseverity)(ALERTS%7Balertstate%3D%22firing%22%7D)'
 
 ## 1. Alerts on Harvester
 
-Change Management task: 45cfh7k1cl. Same pattern as the Rancher management cluster ([email-digest.md](email-digest.md)): this chart is not installed on Harvester. Its rule and receiver templates are rendered and applied with kubectl.
+Change Management task: 45cfh7k1cl. **Found 2026-12-24 (check 0.7): Harvester's Alertmanager has only the null receiver, so none of its alerts reach anyone today.** Same pattern as the Rancher management cluster ([email-digest.md](email-digest.md)): this chart is not installed on Harvester. Its rule and receiver templates are rendered and applied with kubectl.
 
 **What it adds**
 
@@ -68,7 +68,7 @@ The customer storage rules are left out (`alerts.customerStorage=false`): Harves
 
 **Steps**
 
-1. Alertmanager must read AlertmanagerConfigs from `cattle-monitoring-system` without limiting them to that namespace's alerts **(check 0.3)**. If `matcher` is not `{"type":"None"}`, set it in the add-on values as on the other clusters ([email-digest.md](email-digest.md), step 1):
+1. Alertmanager must read AlertmanagerConfigs from `cattle-monitoring-system` without limiting them to that namespace's alerts **(check 0.3)**. On 2026-12-24 the matcher was empty (the default, which limits them), so set it in the add-on values as on the other clusters ([email-digest.md](email-digest.md), step 1):
    ```yaml
    alertmanager:
      alertmanagerSpec:
@@ -144,7 +144,7 @@ If production can't be reached, Harvester's Prometheus keeps retrying from its w
 
 ## 3. Logs (planned)
 
-PROJ-0033 card f15eg3qhjs. Harvester's logging add-on (the Logging Operator, `cattle-logging-system`) sends to the production intake route with its HTTP output, as JSON lines: `https://ingest.greenllama.tech/vlogs-audit/insert/jsonline`, with VictoriaLogs' field settings in the query (`_msg_field`, `_time_field`, `_stream_fields`), and the same `harvester` login. Nothing extra is installed on Harvester. Which streams it sends (host SSH and journal, Harvester's API audit log) depends on what the add-on collects **(check 0.6)**. The ClusterFlow and ClusterOutput get written and tested after that check.
+PROJ-0033 card f15eg3qhjs. **Check 0.6 (2026-12-24): the `rancher-logging` add-on is disabled**, so this starts with enabling it (Harvester UI: Advanced, Add-ons), which runs a log collector on each host; that is its own Change Management task. Harvester's logging add-on (the Logging Operator, `cattle-logging-system`) sends to the production intake route with its HTTP output, as JSON lines: `https://ingest.greenllama.tech/vlogs-audit/insert/jsonline`, with VictoriaLogs' field settings in the query (`_msg_field`, `_time_field`, `_stream_fields`), and the same `harvester` login. Which streams it sends (host SSH and journal, Harvester's API audit log) depends on what the add-on collects **(check 0.6)**. The ClusterFlow and ClusterOutput get written and tested after that check.
 
 ## 4. After each Harvester upgrade
 
@@ -155,6 +155,6 @@ A Harvester upgrade can reset an add-on's values. Afterwards check:
 
 ## Not yet done
 
-- Nothing on this page has run on Harvester yet. The rules have promtool unit tests (`charts/glerp-monitoring/tests/harvester_test.yaml`, `longhorn_volume_test.yaml`), and the rendered set and the intake route were checked against the dev cluster's API.
-- **VM disks with only one copy.** Longhorn has no metric for a volume's number of copies. Check 0.5 shows whether any exist. If they do, the options are kube-state-metrics' custom resource metrics on Harvester's `volumes.longhorn.io`, or a weekly check by hand.
+- Only the read-only checks (section 0) have run on Harvester (2026-12-24). The rules have promtool unit tests (`charts/glerp-monitoring/tests/harvester_test.yaml`, `longhorn_volume_test.yaml`), and the rendered set and the intake route were checked against the dev cluster's API.
+- **VM disks with only one copy.** Longhorn has no metric for a volume's number of copies. Check 0.5 on 2026-12-24: 32 of 39 volumes have one copy, 1 has two, 6 have three. A one-copy volume never shows as degraded; losing its disk makes it faulted (LonghornVolumeFaulted). Whether that is intended is being checked. To alert on it, the options are kube-state-metrics' custom resource metrics on Harvester's `volumes.longhorn.io`, or a weekly check by hand.
 - **Physical disks and RAID** are watched through iDRAC ([idrac-snmp.md](idrac-snmp.md)), not through Harvester.
