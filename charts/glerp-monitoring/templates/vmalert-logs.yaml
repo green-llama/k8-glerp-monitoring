@@ -1,0 +1,116 @@
+{{- if and .Values.victoriaLogs.enabled .Values.victoriaLogs.alerts.enabled }}
+{{- $name := printf "%s-vmalert-logs" .Release.Name }}
+# Alerts from logs: vmalert runs LogsQL queries against one VictoriaLogs store and sends
+# matches to the same Alertmanager as every other alert (so they show in Karma, the
+# digest and email like the rest). Rules: victoriaLogs.alerts.rules (+ the built-ins below).
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $name }}
+  namespace: {{ .Values.namespace }}
+  labels:
+    {{- include "glerp-monitoring.labels" . | nindent 4 }}
+data:
+  rules.yaml: |
+    groups:
+      {{- if .Values.victoriaLogs.alerts.builtinRules }}
+      - name: logs.ssh
+        type: vlogs
+        interval: 5m
+        rules:
+          - alert: SSHLoginFailuresHigh
+            expr: '{log_source="auth"} ("Failed password" OR "Invalid user" OR "authentication failure") | stats by (host) count() as failures | filter failures:>={{ .Values.victoriaLogs.alerts.sshFailuresPer5m }}'
+            labels: {severity: warning, alert_type: security}
+            annotations:
+              summary: "Many failed SSH logins on {{ "{{" }} $labels.host {{ "}}" }}"
+              description: "{{ "{{" }} $value {{ "}}" }} failed SSH logins in 5 minutes. Someone is guessing passwords or a script uses an old one. Search: {log_source=\"auth\"} host:{{ "{{" }} $labels.host {{ "}}" }} \"Failed password\""
+          - alert: SSHRootLogin
+            expr: '{log_source="auth"} "Accepted" "for root from" | stats by (host) count() as logins'
+            labels: {severity: warning, alert_type: security}
+            annotations:
+              summary: "Direct root SSH login on {{ "{{" }} $labels.host {{ "}}" }}"
+              description: "{{ "{{" }} $value {{ "}}" }} SSH login(s) as root in 5 minutes. Admins should log in with their own account and use sudo."
+      - name: logs.k8s-audit
+        type: vlogs
+        interval: 15m
+        rules:
+          - alert: SecretsOrPermissionsChangedByPerson
+            expr: '{log_source="k8s-audit"} objectRef.resource:in(secrets,roles,rolebindings,clusterroles,clusterrolebindings) verb:in(create,update,patch,delete) -user.username:~"^system:" | rename user.username as user, objectRef.resource as resource, objectRef.namespace as namespace | stats by (cluster, user, verb, resource, namespace) count() as events'
+            labels: {severity: info, alert_type: security}
+            annotations:
+              summary: "{{ "{{" }} $labels.user {{ "}}" }} {{ "{{" }} $labels.verb {{ "}}" }} {{ "{{" }} $labels.resource {{ "}}" }} in {{ "{{" }} $labels.namespace {{ "}}" }} ({{ "{{" }} $labels.cluster {{ "}}" }})"
+              description: "A person (not a system account) changed Secrets or permissions {{ "{{" }} $value {{ "}}" }} time(s) in 15 minutes. Check it matches a Change Management task."
+      {{- end }}
+      {{- with .Values.victoriaLogs.alerts.rules }}
+      {{- toYaml . | nindent 6 }}
+      {{- end }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}
+  namespace: {{ .Values.namespace }}
+  labels:
+    {{- include "glerp-monitoring.labels" . | nindent 4 }}
+    app.kubernetes.io/component: vmalert-logs
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: vmalert-logs
+      app.kubernetes.io/instance: {{ .Release.Name }}
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: vmalert-logs
+        app.kubernetes.io/instance: {{ .Release.Name }}
+      annotations:
+        checksum/rules: {{ toYaml .Values.victoriaLogs.alerts | sha256sum }}
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65534
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: vmalert
+          image: {{ .Values.victoriaLogs.alerts.image }}
+          args:
+            - -rule=/rules/rules.yaml
+            - -rule.defaultRuleType=vlogs
+            - -datasource.url=http://{{ .Release.Name }}-{{ .Values.victoriaLogs.alerts.store }}.{{ .Values.namespace }}.svc:9428
+            - -notifier.url={{ .Values.victoriaLogs.alerts.alertmanagerUrl }}
+            - -external.label=cluster={{ .Values.cluster.name }}
+            - -httpListenAddr=:8880
+          ports:
+            - {name: http, containerPort: 8880}
+          readinessProbe:
+            httpGet: {path: /health, port: http}
+          resources:
+            requests: {cpu: 10m, memory: 32Mi}
+            limits: {memory: 128Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          volumeMounts:
+            - {name: rules, mountPath: /rules, readOnly: true}
+      volumes:
+        - name: rules
+          configMap:
+            name: {{ $name }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}
+  namespace: {{ .Values.namespace }}
+  labels:
+    {{- include "glerp-monitoring.labels" . | nindent 4 }}
+spec:
+  selector:
+    app.kubernetes.io/name: vmalert-logs
+    app.kubernetes.io/instance: {{ .Release.Name }}
+  ports:
+    - {name: http, port: 8880, targetPort: http}
+{{- end }}

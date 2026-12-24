@@ -426,7 +426,7 @@ karma:
   ingress:
     enabled: false
     host: ""                 # e.g. alerts.greenllama.tech
-    middlewares: []          # e.g. [{name: google-auth, namespace: traefik-system}]
+    middlewares: []          # e.g. [{name: google-mfa, namespace: traefik-system}]
     tlsSecretName: ""        # empty = entrypoint default certificate
   resources:
     requests: {cpu: 10m, memory: 32Mi}
@@ -450,6 +450,67 @@ snmpExporter:
   resources:
     requests: {cpu: 10m, memory: 32Mi}
     limits: {memory: 128Mi}
+
+# ── Central logs: VictoriaLogs stores ────────────────────────────────────────
+# Install on ONE cluster (production); other clusters and Harvester send to it.
+# One instance per store, because retention is per instance. Logs can contain client
+# content, so the volumes are on an encrypted StorageClass. Setup: docs/logging.md
+victoriaLogs:
+  enabled: false
+  image: victoriametrics/victoria-logs:v1.56.0
+  # Encrypted RWO class (the name is historical; it is the cluster's encrypted RWO class).
+  storageClass: longhorn-crypto-mariadb-rwo
+  maxDiskUsagePercent: 85    # drop oldest data before the volume fills, whatever the retention
+  stores:
+    - name: vlogs            # pod and system logs
+      retention: 90d
+      size: 20Gi
+    - name: vlogs-audit      # Kubernetes API audit, SSH/sudo, Harvester audit
+      retention: 365d
+      size: 20Gi
+  resources:
+    requests: {cpu: 50m, memory: 128Mi}
+    limits: {memory: 1Gi}
+  # Intake for other clusters/Harvester over HTTPS with basic auth (insert endpoints only).
+  # basicAuthSecret: htpasswd-format Secret in this namespace, key "users".
+  ingest:
+    enabled: false
+    host: ""                 # e.g. logs-ingest.greenllama.tech
+    basicAuthSecret: logs-ingest-htpasswd
+    tlsSecretName: ""
+  # Alerts from logs (vmalert -> the same Alertmanager).
+  alerts:
+    enabled: false
+    image: victoriametrics/vmalert:v1.159.0
+    store: vlogs-audit       # the store the rules query
+    alertmanagerUrl: http://rancher-monitoring-alertmanager.cattle-monitoring-system.svc:9093
+    builtinRules: true       # failed SSH logins, root SSH login, Secret/RBAC changes by people
+    sshFailuresPer5m: 10
+    rules: []                # extra vmalert groups (type: vlogs)
+
+# ── Central logs: Vector collector (DaemonSet) ───────────────────────────────
+# On every cluster that sends logs. Needs hostPath mounts: the namespace must allow
+# privileged pods. Customer application logs are not collected.
+vector:
+  enabled: false
+  image: timberio/vector:0.64.0-debian   # debian: has journalctl for the journald source
+  namespaces: [kube-system, cattle-system, cattle-monitoring-system, cattle-fleet-system, longhorn-system, velero, traefik-system, external-secrets, vault-system, cert-manager, istio-system, glerp-monitoring]
+  auditLog:
+    enabled: true
+    path: /var/lib/rancher/rke2/server/logs/audit.log   # present on control-plane nodes only
+  journald:
+    enabled: true
+    identifiers: [sshd, sudo, su]
+  sink:
+    # Empty = this cluster's own stores (the cluster that runs victoriaLogs).
+    # Other clusters: https://<ingest host>/vlogs and https://<ingest host>/vlogs-audit
+    generalUrl: ""
+    auditUrl: ""
+    basicAuthSecret: ""      # Secret with keys username/password, for the ingest route (mounted as files)
+  bufferBytes: 536870912     # 512 MiB on-disk buffer per node while the store is unreachable
+  resources:
+    requests: {cpu: 20m, memory: 64Mi}
+    limits: {memory: 512Mi}
 
 # ── Links from alerts to GLerp ────────────────────────────────────────────────
 # Adds a "glerp_issue" annotation (a URL) to GLerp rules; Karma shows it as an action, which

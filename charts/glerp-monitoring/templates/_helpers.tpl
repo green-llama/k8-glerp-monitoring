@@ -211,3 +211,131 @@ Usage, inside a rule's annotations block:  {{- include "glerp-monitoring.issueLi
 glerp_issue: '{{ trimSuffix "/" . }}/app/issue/new?issue_type={{ urlquery $.Values.glerpIssue.issueType }}&subject={{ "{{" }} printf "[{{ $.Values.cluster.name }}] %s %s" $labels.alertname (or $labels.site $labels.schedule $labels.node $labels.instance "") | urlquery {{ "}}" }}'
 {{- end -}}
 {{- end }}
+
+{{/*
+Vector config. Field names written here are the ones the log alert rules
+(vmalert-logs.yaml) and docs/logging.md search on: log_source, cluster, host,
+namespace, pod, container; audit events keep their own fields (verb, user.username,
+objectRef.resource, objectRef.namespace, objectRef.name, responseStatus.code, sourceIPs).
+*/}}
+{{- define "glerp-monitoring.vectorConfig" -}}
+{{- $v := .Values.vector -}}
+{{- $general := $v.sink.generalUrl | default (printf "http://%s-vlogs.%s.svc:9428" .Release.Name .Values.namespace) -}}
+{{- $audit := $v.sink.auditUrl | default (printf "http://%s-vlogs-audit.%s.svc:9428" .Release.Name .Values.namespace) -}}
+data_dir: /vector-data
+{{- if $v.sink.basicAuthSecret }}
+# Ingest credentials: the Secret's keys mounted as files (Vector 0.64 does not expand ${VAR}).
+secret:
+  vlogs:
+    type: directory
+    path: /etc/vector-secret
+{{- end }}
+sources:
+  src_k8s:
+    type: kubernetes_logs   # node name: VECTOR_SELF_NODE_NAME (the source's default)
+  {{- if $v.auditLog.enabled }}
+  src_audit:
+    type: file
+    include: [{{ $v.auditLog.path | quote }}]
+    read_from: beginning
+  {{- end }}
+  {{- if $v.journald.enabled }}
+  src_auth:
+    type: journald
+    include_matches:
+      SYSLOG_IDENTIFIER: {{ toJson $v.journald.identifiers }}
+  {{- end }}
+transforms:
+  k8s_system:
+    type: filter
+    inputs: [src_k8s]
+    condition: 'includes({{ toJson $v.namespaces }}, .kubernetes.pod_namespace)'
+  k8s_shape:
+    type: remap
+    inputs: [k8s_system]
+    source: |
+      .log_source = "k8s"
+      .cluster = {{ .Values.cluster.name | quote }}
+      .namespace = .kubernetes.pod_namespace
+      .pod = .kubernetes.pod_name
+      .container = .kubernetes.container_name
+      .host = .kubernetes.pod_node_name
+      del(.kubernetes)
+      del(.file)
+      del(.source_type)
+  {{- if $v.auditLog.enabled }}
+  audit_shape:
+    type: remap
+    inputs: [src_audit]
+    source: |
+      ev, err = parse_json(.message)
+      if err != null || !is_object(ev) { abort }
+      # Metadata only, always: never store request or response bodies (they can hold
+      # Secret values or client data). SOC 2 G-10 Part 1.
+      ev = remove!(ev, ["requestObject"])
+      ev = remove!(ev, ["responseObject"])
+      . = ev
+      .log_source = "k8s-audit"
+      .cluster = {{ .Values.cluster.name | quote }}
+      .host = get_env_var("VECTOR_SELF_NODE_NAME") ?? "unknown"
+      .timestamp = .requestReceivedTimestamp
+      ns = string(.objectRef.namespace) ?? ""
+      name = string(.objectRef.name) ?? ""
+      .message = join([string(.verb) ?? "?", string(.objectRef.resource) ?? "?", ns + "/" + name, "by", string(.user.username) ?? "?"], " ")
+  {{- end }}
+  {{- if $v.journald.enabled }}
+  auth_shape:
+    type: remap
+    inputs: [src_auth]
+    source: |
+      . = {
+        "message": .message,
+        "timestamp": .timestamp,
+        "host": .host,
+        "program": .SYSLOG_IDENTIFIER,
+        "log_source": "auth",
+        "cluster": {{ .Values.cluster.name | quote }}
+      }
+  {{- end }}
+sinks:
+  to_general:
+    type: elasticsearch
+    inputs: [k8s_shape]
+    endpoints: [{{ printf "%s/insert/elasticsearch/" (trimSuffix "/" $general) | quote }}]
+    api_version: v8
+    compression: gzip
+    healthcheck: {enabled: false}
+    query:
+      _msg_field: message
+      _time_field: timestamp
+      _stream_fields: log_source,cluster,namespace,container
+    {{- include "glerp-monitoring.vectorSinkCommon" . | nindent 4 }}
+  {{- if or $v.auditLog.enabled $v.journald.enabled }}
+  to_audit:
+    type: elasticsearch
+    inputs: [{{ if $v.auditLog.enabled }}audit_shape{{ end }}{{ if and $v.auditLog.enabled $v.journald.enabled }}, {{ end }}{{ if $v.journald.enabled }}auth_shape{{ end }}]
+    endpoints: [{{ printf "%s/insert/elasticsearch/" (trimSuffix "/" $audit) | quote }}]
+    api_version: v8
+    compression: gzip
+    healthcheck: {enabled: false}
+    query:
+      _msg_field: message
+      _time_field: timestamp
+      _stream_fields: log_source,cluster,host
+    {{- include "glerp-monitoring.vectorSinkCommon" . | nindent 4 }}
+  {{- end }}
+{{- end }}
+
+{{- define "glerp-monitoring.vectorSinkCommon" -}}
+{{- if .Values.vector.sink.basicAuthSecret }}
+auth:
+  strategy: basic
+  user: SECRET[vlogs.username]
+  password: SECRET[vlogs.password]
+{{- end }}
+# Keep logs on the node's disk while the store is unreachable (cluster restart, network).
+buffer:
+  type: disk
+  max_size: {{ .Values.vector.bufferBytes }}
+  when_full: block
+{{- end }}

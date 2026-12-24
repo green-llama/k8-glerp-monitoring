@@ -1,0 +1,77 @@
+# Vector unit tests for the transforms in the chart's Vector config.
+# Run: vector test <rendered vector.yaml> tests/vector_test.yaml  (see tests/README.md)
+tests:
+  - name: audit event keeps metadata, drops request/response bodies
+    inputs:
+      - insert_at: audit_shape
+        type: log
+        log_fields:
+          message: '{"kind":"Event","level":"RequestResponse","verb":"update","user":{"username":"u-abc12"},"sourceIPs":["10.0.0.9"],"objectRef":{"resource":"secrets","namespace":"glfam","name":"glfam-minio-creds"},"responseStatus":{"code":200},"requestObject":{"data":{"password":"c2VjcmV0"}},"responseObject":{"data":{"password":"c2VjcmV0"}},"requestReceivedTimestamp":"2026-12-24T00:00:00.000000Z"}'
+    outputs:
+      - extract_from: audit_shape
+        conditions:
+          - type: vrl
+            source: |
+              assert!(!exists(.requestObject), "requestObject must be removed")
+              assert!(!exists(.responseObject), "responseObject must be removed")
+              assert_eq!(.log_source, "k8s-audit")
+              assert_eq!(.cluster, "dev")
+              assert_eq!(.objectRef.resource, "secrets")
+              assert_eq!(.user.username, "u-abc12")
+              assert_eq!(.message, "update secrets glfam/glfam-minio-creds by u-abc12")
+              assert_eq!(.timestamp, "2026-12-24T00:00:00.000000Z")
+              assert_eq!(.host, "testnode", "node name from VECTOR_SELF_NODE_NAME")
+  - name: non-JSON line in the audit file is dropped
+    inputs:
+      - insert_at: audit_shape
+        type: log
+        log_fields: {message: "not json"}
+    no_outputs_from: [audit_shape]
+  - name: journald SSH entry is reduced to a few fields
+    inputs:
+      - insert_at: auth_shape
+        type: log
+        log_fields:
+          message: "Failed password for invalid user admin from 203.0.113.5 port 52144 ssh2"
+          timestamp: "2026-12-24T00:00:00Z"
+          host: ds730-0
+          SYSLOG_IDENTIFIER: sshd
+          _CMDLINE: "sshd: unknown [priv]"
+          _PID: "4242"
+    outputs:
+      - extract_from: auth_shape
+        conditions:
+          - type: vrl
+            source: |
+              assert_eq!(.log_source, "auth")
+              assert_eq!(.program, "sshd")
+              assert_eq!(.host, "ds730-0")
+              assert!(!exists(._PID))
+              assert!(!exists(._CMDLINE))
+  - name: pod log from a system namespace is kept and flattened
+    inputs:
+      - insert_at: k8s_system
+        type: log
+        log_fields:
+          message: "level=info msg=hello"
+          kubernetes.pod_namespace: velero
+          kubernetes.pod_name: velero-abc
+          kubernetes.container_name: velero
+          kubernetes.pod_node_name: wn01
+    outputs:
+      - extract_from: k8s_shape
+        conditions:
+          - type: vrl
+            source: |
+              assert_eq!(.namespace, "velero")
+              assert_eq!(.container, "velero")
+              assert_eq!(.host, "wn01")
+              assert!(!exists(.kubernetes))
+  - name: pod log from a customer namespace is dropped
+    inputs:
+      - insert_at: k8s_system
+        type: log
+        log_fields:
+          message: "customer data"
+          kubernetes.pod_namespace: ciclo
+    no_outputs_from: [k8s_system]

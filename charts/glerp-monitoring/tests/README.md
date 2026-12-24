@@ -15,3 +15,21 @@ docker run --rm -v /tmp/rt:/rt:z -w /rt --entrypoint sh prom/prometheus:v3.5.0 \
 ```
 
 Render with release name `t` and no glerpIssue.baseUrl, so the expected annotations stay simple.
+
+## Vector (log collector) tests
+
+`vector test` runs the chart's log transforms on sample events. It checks that audit bodies
+are removed, non-JSON audit lines are dropped, SSH journal entries are trimmed, and customer
+namespaces are dropped. Render the config, then run the tests:
+
+```bash
+mkdir -p /tmp/vt && cp tests/vector_test.yaml /tmp/vt/
+helm template t . --set directpv.podSelectorValue=x --set vector.enabled=true --set cluster.name=dev -s templates/vector.yaml \
+  | python3 -c 'import sys,yaml
+for d in yaml.safe_load_all(sys.stdin):
+    if d and d.get("kind")=="ConfigMap": open("/tmp/vt/vector.yaml","w").write(d["data"]["vector.yaml"])'
+docker run --rm -e VECTOR_SELF_NODE_NAME=testnode -v /tmp/vt:/v:ro,z timberio/vector:0.64.0-debian test /v/vector.yaml /v/vector_test.yaml
+docker run --rm -e VECTOR_SELF_NODE_NAME=testnode -v /tmp/vt:/v:ro,z timberio/vector:0.64.0-debian validate --no-environment /v/vector.yaml
+```
+
+Render with `cluster.name=dev` and no `vector.sink.basicAuthSecret`; the tests expect both.

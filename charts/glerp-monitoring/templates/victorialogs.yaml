@@ -1,0 +1,140 @@
+{{- if .Values.victoriaLogs.enabled }}
+{{- /*
+Central log stores (VictoriaLogs). One StatefulSet per entry in victoriaLogs.stores, because
+retention is per instance: e.g. "vlogs" (90d, pod and system logs) and "vlogs-audit"
+(1y, Kubernetes API audit, SSH/sudo, Harvester audit). Logs can contain client content,
+so the default StorageClass is an encrypted one (policy: longhorn-crypto-*).
+Setup: docs/logging.md
+*/ -}}
+{{- range $store := .Values.victoriaLogs.stores }}
+{{- $name := printf "%s-%s" $.Release.Name $store.name }}
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: {{ $name }}
+  namespace: {{ $.Values.namespace }}
+  labels:
+    {{- include "glerp-monitoring.labels" $ | nindent 4 }}
+    app.kubernetes.io/component: victorialogs
+spec:
+  serviceName: {{ $name }}
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: victorialogs
+      app.kubernetes.io/instance: {{ $name }}
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: victorialogs
+        app.kubernetes.io/instance: {{ $name }}
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65534
+        runAsGroup: 65534
+        fsGroup: 65534
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: victorialogs
+          image: {{ $.Values.victoriaLogs.image }}
+          args:
+            - -storageDataPath=/data
+            - -httpListenAddr=:9428
+            - -retentionPeriod={{ $store.retention }}
+            # Safety net: drop the oldest data before the volume fills, whatever the retention.
+            - -retention.maxDiskUsagePercent={{ $.Values.victoriaLogs.maxDiskUsagePercent }}
+          ports:
+            - {name: http, containerPort: 9428}
+          readinessProbe:
+            httpGet: {path: /health, port: http}
+          livenessProbe:
+            httpGet: {path: /health, port: http}
+            initialDelaySeconds: 15
+          resources:
+            {{- toYaml ($store.resources | default $.Values.victoriaLogs.resources) | nindent 12 }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          volumeMounts:
+            - {name: data, mountPath: /data}
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: [ReadWriteOnce]
+        storageClassName: {{ $store.storageClass | default $.Values.victoriaLogs.storageClass | quote }}
+        resources:
+          requests:
+            storage: {{ $store.size }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}
+  namespace: {{ $.Values.namespace }}
+  labels:
+    {{- include "glerp-monitoring.labels" $ | nindent 4 }}
+spec:
+  selector:
+    app.kubernetes.io/name: victorialogs
+    app.kubernetes.io/instance: {{ $name }}
+  ports:
+    - {name: http, port: 9428, targetPort: http}
+{{- end }}
+{{- with .Values.victoriaLogs.ingest }}
+{{- if .enabled }}
+---
+# Log intake for other clusters and Harvester: HTTPS with basic auth, insert endpoints only
+# (no querying through this route). Users/passwords: an htpasswd-format Secret.
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: {{ $.Release.Name }}-logs-ingest-auth
+  namespace: {{ $.Values.namespace }}
+spec:
+  basicAuth:
+    secret: {{ .basicAuthSecret }}
+    removeHeader: true
+---
+apiVersion: traefik.io/v1alpha1
+kind: IngressRoute
+metadata:
+  name: {{ $.Release.Name }}-logs-ingest
+  namespace: {{ $.Values.namespace }}
+  labels:
+    {{- include "glerp-monitoring.labels" $ | nindent 4 }}
+spec:
+  entryPoints: [{{ $.Values.ingressEntrypoint }}]
+  routes:
+    {{- range $store := $.Values.victoriaLogs.stores }}
+    - match: Host(`{{ required "victoriaLogs.ingest.host is required" $.Values.victoriaLogs.ingest.host }}`) && PathPrefix(`/{{ $store.name }}/insert/`)
+      kind: Rule
+      middlewares:
+        - name: {{ $.Release.Name }}-logs-ingest-auth
+        - name: {{ $.Release.Name }}-logs-ingest-strip-{{ $store.name }}
+      services:
+        - name: {{ $.Release.Name }}-{{ $store.name }}
+          port: 9428
+    {{- end }}
+  tls:
+    {{- with .tlsSecretName }}
+    secretName: {{ . }}
+    {{- end }}
+{{- range $store := $.Values.victoriaLogs.stores }}
+---
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: {{ $.Release.Name }}-logs-ingest-strip-{{ $store.name }}
+  namespace: {{ $.Values.namespace }}
+spec:
+  stripPrefix:
+    prefixes: ["/{{ $store.name }}"]
+{{- end }}
+{{- end }}
+{{- end }}
+{{- end }}

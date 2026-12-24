@@ -1,0 +1,125 @@
+{{- if .Values.vector.enabled }}
+{{- $name := printf "%s-vector" .Release.Name }}
+# Log collector on every node (Vector). Sends:
+#   - pod logs from system namespaces (vector.namespaces)      -> general store (90d)
+#   - Kubernetes API audit log (control-plane nodes)           -> audit store (1y)
+#   - SSH / sudo / su entries from the systemd journal         -> audit store (1y)
+# Customer application logs are NOT collected (first rollout). Needs hostPath mounts, so the
+# namespace must allow privileged pods (Pod Security "privileged"). Setup: docs/logging.md
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ $name }}
+  namespace: {{ .Values.namespace }}
+  labels:
+    {{- include "glerp-monitoring.labels" . | nindent 4 }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "glerp-monitoring.labels" . | nindent 4 }}
+rules:
+  # kubernetes_logs source: pod/namespace/node metadata only
+  - apiGroups: [""]
+    resources: ["pods", "namespaces", "nodes"]
+    verbs: ["get", "list", "watch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "glerp-monitoring.labels" . | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: {{ $name }}
+subjects:
+  - kind: ServiceAccount
+    name: {{ $name }}
+    namespace: {{ .Values.namespace }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $name }}
+  namespace: {{ .Values.namespace }}
+  labels:
+    {{- include "glerp-monitoring.labels" . | nindent 4 }}
+data:
+  vector.yaml: |
+    {{- include "glerp-monitoring.vectorConfig" . | nindent 4 }}
+---
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: {{ $name }}
+  namespace: {{ .Values.namespace }}
+  labels:
+    {{- include "glerp-monitoring.labels" . | nindent 4 }}
+    app.kubernetes.io/component: vector
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: vector
+      app.kubernetes.io/instance: {{ .Release.Name }}
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: vector
+        app.kubernetes.io/instance: {{ .Release.Name }}
+      annotations:
+        checksum/config: {{ include "glerp-monitoring.vectorConfig" . | sha256sum }}
+    spec:
+      serviceAccountName: {{ $name }}
+      # Run on control-plane nodes too: that's where the API audit log is.
+      tolerations:
+        - operator: Exists
+      containers:
+        - name: vector
+          image: {{ .Values.vector.image }}
+          args: ["--config", "/etc/vector/vector.yaml"]
+          env:
+            - name: VECTOR_SELF_NODE_NAME
+              valueFrom: {fieldRef: {fieldPath: spec.nodeName}}
+          resources:
+            {{- toYaml .Values.vector.resources | nindent 12 }}
+          securityContext:
+            # Reads root-owned files under /var/log and the RKE2 audit log; writes nothing
+            # on the host except its own checkpoint/buffer directory.
+            runAsUser: 0
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL], add: [DAC_READ_SEARCH]}
+          volumeMounts:
+            - {name: config, mountPath: /etc/vector, readOnly: true}
+            - {name: data, mountPath: /vector-data}
+            - {name: var-log, mountPath: /var/log, readOnly: true}
+            - {name: rke2-logs, mountPath: /var/lib/rancher/rke2/server/logs, readOnly: true}
+            - {name: run-journal, mountPath: /run/log/journal, readOnly: true}
+            - {name: machine-id, mountPath: /etc/machine-id, readOnly: true}
+            {{- if .Values.vector.sink.basicAuthSecret }}
+            - {name: ingest-auth, mountPath: /etc/vector-secret, readOnly: true}
+            {{- end }}
+      volumes:
+        - name: config
+          configMap: {name: {{ $name }}}
+        - name: data
+          hostPath: {path: /var/lib/vector, type: DirectoryOrCreate}
+        - name: var-log
+          hostPath: {path: /var/log}
+        - name: rke2-logs
+          hostPath: {path: /var/lib/rancher/rke2/server/logs, type: DirectoryOrCreate}
+        - name: run-journal
+          hostPath: {path: /run/log/journal, type: DirectoryOrCreate}
+        - name: machine-id
+          hostPath: {path: /etc/machine-id, type: File}
+        {{- with .Values.vector.sink.basicAuthSecret }}
+        - name: ingest-auth
+          secret:
+            secretName: {{ . }}
+            items: [{key: username, path: username}, {key: password, path: password}]
+        {{- end }}
+{{- end }}
