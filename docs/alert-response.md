@@ -28,7 +28,7 @@ The Telegram group is **best effort**: whoever sees it first takes it. There is 
 
 1. **Acknowledge in Karma.** Silence the alert with a short comment ("looking at it") and an expiry of a few hours. The silence records who and why, and stops repeat notifications.
 2. **Defer** an alert that can wait, e.g. a disk filling slowly or a fix planned next week: silence it until that date with the reason. It comes back by itself when the silence ends.
-3. **Open a GLerp Issue for every real problem.** Use the **glerp_issue** link on the alert in Karma; it opens a new Issue on greenllama.tech with the subject filled in. Save it with what was seen and done. Not every alert needs an Issue: skip it for a blip that cleared by itself, a known maintenance or a duplicate.
+3. **Open a GLerp Issue for every real problem.** Use the **glerp_issue** link on the alert in Karma; it opens a new Issue on greenllama.tech with the subject filled in. Step by step: [alert-to-issue.md](alert-to-issue.md). Save it with what was seen and done. Not every alert needs an Issue: skip it for a blip that cleared by itself, a known maintenance or a duplicate.
 4. **Planned work goes to a Project Task.** If the fix needs a change to production, the management cluster or Harvester, it is a Change Management task (PROJ-0034), approved before the work.
 5. **Close the Issue** once the alert has resolved and the cause is understood or accepted.
 
