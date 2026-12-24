@@ -67,11 +67,13 @@ victoriaMetrics:
   resources:
     requests:
       cpu: 10m
-      memory: 64Mi
+      memory: 256Mi
     limits:
       # 200m throttled about 13 % of the time on dev and trivial queries took 2-9 s (2026-12-24).
       cpu: "1"
-      memory: 256Mi
+      # VictoriaMetrics keeps its index in the OS page cache, which counts against this
+      # limit. At 256Mi the cache was squeezed to ~19 MiB and lookups went to disk.
+      memory: 1Gi
 
 # ── Internet connectivity probes ───────────────────────────────────────────────
 # Three distinct external endpoints for ISP health detection.
@@ -181,6 +183,11 @@ longhorn:
   serviceMonitor:
     scrapeInterval: "60s"
     scrapeTimeout: "30s"
+    # Metric names dropped at scrape. Longhorn's internal API-client and work-queue
+    # histograms carry a url label with thousands of values. On dev they were about
+    # 113k series: a quarter of Prometheus and 94 % of VictoriaMetrics (2026-12-24).
+    # No dashboard or rule in this chart uses them. Set to "" to keep everything.
+    dropMetrics: "longhorn_(rest_client|workqueue)_.*"
 
 # ── DirectPV storage monitoring ────────────────────────────────────────────────
 # DirectPV is MinIO's CSI driver for direct-attached storage.

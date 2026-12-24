@@ -11,7 +11,8 @@ Each cluster's upgrade is a Change Management task (PROJ-0034), approved before 
 | **DirectPV is scraped again** | The PodMonitor no longer uses `directpv.podSelectorValue` (its per-install suffix was stale on dev, so DirectPV volume usage had never been collected there). DirectPV usage panels fill in, and DirectPVDriveSpaceWarning can fire for the first time. On dev no volume is above 1 %; check production before upgrading (below). Remove `directpv.podSelectorKey`/`podSelectorValue` from your values; they are ignored. |
 | **DirectPVDriveSpaceWarning text** | Names the volume (`volumeID`) instead of an empty "drive". |
 | **Node filesystem rules** | Also ignore `ramfs` (systemd credential mounts, size 0). No alert changes. |
-| **VictoriaMetrics CPU limit 1** | Default raised from 200m (it was throttled and slow to answer). The pod restarts once on upgrade. If your values set `victoriaMetrics.resources`, they still win. |
+| **VictoriaMetrics resources** | Defaults raised: CPU limit 200m → 1, memory limit 256Mi → 1Gi, memory request 64Mi → 256Mi. At 256Mi its page cache was squeezed and queries took 2-9 s. The pod restarts once on upgrade. Values you set in `victoriaMetrics.resources` still win. |
+| **Longhorn client metrics dropped** | The Longhorn ServiceMonitor now drops `longhorn_rest_client_*` and `longhorn_workqueue_*` at scrape (`longhorn.serviceMonitor.dropMetrics`). On dev that is about 113k series: a quarter of Prometheus and 94 % of VictoriaMetrics. Nothing in this chart uses them. Old series age out of VictoriaMetrics with its retention. |
 
 Everything else in 2.7.0 is **off by default**: Karma, healthchecks.io, iDRAC SNMP, VictoriaLogs, vmalert log alerts, Vector, and the GLerp Issue link (`glerpIssue.baseUrl`).
 

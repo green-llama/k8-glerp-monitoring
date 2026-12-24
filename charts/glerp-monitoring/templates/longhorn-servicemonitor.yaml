@@ -24,4 +24,10 @@ spec:
           targetLabel: __address__
         - targetLabel: job
           replacement: longhorn-manager
+      {{- with .Values.longhorn.serviceMonitor.dropMetrics }}
+      metricRelabelings:
+        - sourceLabels: [__name__]
+          regex: {{ . | quote }}
+          action: drop
+      {{- end }}
 {{- end }}
