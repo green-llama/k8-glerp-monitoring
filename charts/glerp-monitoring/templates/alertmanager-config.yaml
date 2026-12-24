@@ -5,12 +5,13 @@ apiVersion: monitoring.coreos.com/v1alpha1
 kind: AlertmanagerConfig
 metadata:
   name: {{ .Release.Name }}
-  # MUST live in the Rancher Monitoring namespace, not .Values.namespace.
-  # The Alertmanager CR's alertmanagerConfigNamespaceSelector is {} (empty),
-  # which in prometheus-operator means "only this Alertmanager's own namespace".
-  # An AlertmanagerConfig deployed elsewhere is silently never merged, and all
-  # alerts fall through to Rancher's default `null` receiver (no email/Telegram,
-  # no send logs). v1.x worked because it deployed here. See LESSONS_LEARNED.md.
+  # Deployed in the Rancher Monitoring namespace, not .Values.namespace: that is the one
+  # namespace every Alertmanager reads. If the Alertmanager CR's
+  # alertmanagerConfigNamespaceSelector is unset (nil), prometheus-operator reads ONLY
+  # its own namespace, and a config placed elsewhere is silently ignored (alerts fall
+  # through to Rancher's `null` receiver). If it is set to {} (seen on dev, 2026-12-23),
+  # it reads EVERY namespace, so don't create test AlertmanagerConfigs anywhere on that
+  # cluster. See LESSONS_LEARNED.md.
   namespace: {{ .Values.prometheusNamespace }}
   labels:
     {{- include "glerp-monitoring.labels" . | nindent 4 }}
@@ -30,6 +31,19 @@ spec:
     groupInterval: 5m
     repeatInterval: 4h
     routes:
+      {{- if .Values.healthchecks.enabled }}
+      # Dead-man switch: an always-firing alert pings healthchecks.io every few minutes.
+      # If the pings stop (cluster, Prometheus or this Alertmanager down), healthchecks.io
+      # alerts the team on its own. First and without "continue", so it reaches nothing else.
+      - matchers:
+          - name: alert_type
+            value: healthcheck_ping
+        receiver: healthchecks-ping
+        groupBy: [alert_type]
+        groupWait: 0s
+        groupInterval: 1m
+        repeatInterval: {{ .Values.healthchecks.pingEvery }}
+      {{- end }}
       {{- if .Values.emailDigest.enabled }}
       # First, and without "continue", so email digest alerts never reach Telegram/Slack.
       # Outside the time window nothing is sent; inside it, one email lists everything open.
@@ -50,21 +64,22 @@ spec:
         repeatInterval: 20h
         activeTimeIntervals: [email-digest-heartbeat]
       {{- end }}
+      {{- if or .Values.alertmanager.telegram.enabled .Values.alertmanager.slack.enabled }}
+      # Telegram/Slack is for outages only: rules opt in with the label page="telegram"
+      # (site down, internet down, host down, hardware critical). continue: true, so the
+      # same alert also gets its normal email below.
+      - matchers:
+          - name: page
+            value: telegram
+        receiver: messaging-critical
+        repeatInterval: 2h
+        continue: true
+      {{- end }}
       - matchers:
           - name: severity
             value: critical
         receiver: email-alerts
         repeatInterval: 2h
-        # continue: true allows the alert to also match the messaging route below,
-        # sending to both email AND Telegram/Slack simultaneously.
-        {{- if or .Values.alertmanager.telegram.enabled .Values.alertmanager.slack.enabled }}
-        continue: true
-      - matchers:
-          - name: severity
-            value: critical
-        receiver: messaging-critical
-        repeatInterval: 2h
-        {{- end }}
       - matchers:
           - name: severity
             value: warning
@@ -115,6 +130,15 @@ spec:
       equal: []
 
   receivers:
+    {{- if .Values.healthchecks.enabled }}
+    # Any HTTP POST to the check's ping URL counts as a ping. The URL is a secret.
+    - name: healthchecks-ping
+      webhookConfigs:
+        - urlSecret:
+            name: {{ .Values.healthchecks.pingUrlSecret.name }}
+            key: {{ .Values.healthchecks.pingUrlSecret.key }}
+          sendResolved: false
+    {{- end }}
     {{- if .Values.emailDigest.enabled }}
     - name: email-digest
       emailConfigs:
@@ -170,19 +194,22 @@ spec:
       {{- if .Values.alertmanager.telegram.enabled }}
       telegramConfigs:
         - chatID: {{ .Values.alertmanager.telegram.chatId }}
+          {{- with .Values.alertmanager.telegram.apiUrl }}
+          apiURL: {{ . | quote }}
+          {{- end }}
           botToken:
             name: {{ .Values.alertmanager.telegram.botTokenSecret.name }}
             key: {{ .Values.alertmanager.telegram.botTokenSecret.key }}
           parseMode: HTML
           sendResolved: true
+          # Short on purpose: alert, site, cluster, time and a console link. Descriptions
+          # (error text, namespaces) stay in email and Karma, behind the sign-in.
           message: |-
-            {{ "{{" }}- if eq .Status "firing" -{{ "}}" }}🔴{{ "{{" }}- else -{{ "}}" }}✅{{ "{{" }}- end {{ "}}" }} <b>{{ "{{" }} .GroupLabels.alertname {{ "}}" }}</b>{{ "{{" }} if .GroupLabels.site {{ "}}" }} — {{ "{{" }} .GroupLabels.site {{ "}}" }}{{ "{{" }} end {{ "}}" }}
-            <b>Cluster:</b> {{ .Values.cluster.name }}
-            {{ "{{" }} range .Alerts {{ "-}}" }}
-            {{ "{{" }} .Annotations.summary {{ "}}" }}
-            {{ "{{" }} if .Annotations.description {{ "}}" }}{{ "{{" }} .Annotations.description {{ "}}" }}{{ "{{" }} end {{ "}}" }}
-            Started: {{ "{{" }} .StartsAt.Format "2006-01-02 15:04 UTC" {{ "}}" }}
-            {{ "{{" }}- end {{ "}}" }}
+            {{ "{{" }}- if eq .Status "firing" -{{ "}}" }}🔴 DOWN{{ "{{" }}- else -{{ "}}" }}✅ UP{{ "{{" }}- end {{ "}}" }} <b>{{ "{{" }} .GroupLabels.alertname {{ "}}" }}</b>{{ "{{" }} if .GroupLabels.site {{ "}}" }} — {{ "{{" }} .GroupLabels.site {{ "}}" }}{{ "{{" }} end {{ "}}" }}{{ "{{" }} if .GroupLabels.node {{ "}}" }} — {{ "{{" }} .GroupLabels.node {{ "}}" }}{{ "{{" }} end {{ "}}" }}
+            Cluster: {{ .Values.cluster.name }} · since {{ "{{" }} (index .Alerts 0).StartsAt.UTC.Format "15:04" {{ "}}" }} UTC
+            {{- with .Values.karma.publicUrl }}
+            <a href="{{ . }}">Open in Karma</a>
+            {{- end }}
       {{- end }}
       {{- if .Values.alertmanager.slack.enabled }}
       slackConfigs:

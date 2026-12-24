@@ -19,9 +19,11 @@ spec:
           for: {{ .Values.alerts.siteDownMinutes }}m
           labels:
             severity: critical
+            page: telegram   # outage: also goes to the Telegram group
             alert_type: application
             namespace: {{ .Values.namespace }}
           annotations:
+            {{- include "glerp-monitoring.issueLink" $ | nindent 12 }}
             summary: "GLerp site DOWN: {{ "{{" }} $labels.site {{ "}}" }}"
             description: >
               The GLerp site {{ "{{" }} $labels.site {{ "}}" }} ({{ "{{" }} $labels.instance {{ "}}" }})
@@ -43,6 +45,7 @@ spec:
             alert_type: application_degraded
             namespace: {{ .Values.namespace }}
           annotations:
+            {{- include "glerp-monitoring.issueLink" $ | nindent 12 }}
             summary: "GLerp site DEGRADED: {{ "{{" }} $labels.site {{ "}}" }}"
             description: >
               The GLerp site {{ "{{" }} $labels.site {{ "}}" }} is accepting HTTP connections
@@ -62,6 +65,7 @@ spec:
             alert_type: isp_suspected
             namespace: {{ .Values.namespace }}
           annotations:
+            {{- include "glerp-monitoring.issueLink" $ | nindent 12 }}
             summary: "GLerp site DOWN (ISP outage suspected): {{ "{{" }} $labels.site {{ "}}" }}"
             description: >
               The GLerp site {{ "{{" }} $labels.site {{ "}}" }} is not responding AND the majority
@@ -78,6 +82,7 @@ spec:
             alert_type: tls
             namespace: {{ .Values.namespace }}
           annotations:
+            {{- include "glerp-monitoring.issueLink" $ | nindent 12 }}
             summary: "TLS cert expiring in < 30 days: {{ "{{" }} $labels.site {{ "}}" }}"
             description: >
               The TLS certificate for {{ "{{" }} $labels.instance {{ "}}" }} expires in

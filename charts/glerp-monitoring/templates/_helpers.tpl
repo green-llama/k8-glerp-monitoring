@@ -162,3 +162,52 @@ weekdays: [{{ range $i, $d := $days }}{{ if $i }}, {{ end }}{{ index $names (int
 {{- end }}
 {{- end }}
 {{- end }}
+
+{{/*
+Karma config (karma.yaml), rendered from karma.* values. Used when no existingConfigSecret.
+proxy: true sends silence requests through Karma, so browsers never need to reach an
+Alertmanager directly. The glerp_issue annotation shows as an action link on each alert.
+*/}}
+{{- define "glerp-monitoring.karmaConfig" -}}
+alertmanager:
+  interval: 30s
+  servers:
+    {{- range .Values.karma.alertmanagers }}
+    - name: {{ .name | quote }}
+      uri: {{ .uri | quote }}
+      timeout: 20s
+      {{- if .readonly }}
+      readonly: true          # Karma refuses proxy + readonly together; readonly needs no proxy
+      {{- else }}
+      proxy: true
+      {{- end }}
+    {{- end }}
+annotations:
+  actions: [glerp_issue]
+filters:
+  default:
+    {{- toYaml .Values.karma.defaultFilters | nindent 4 }}
+listen:
+  address: "0.0.0.0"
+  port: 8080
+log:
+  level: info
+  format: text
+{{- with .Values.karma.authHeader }}
+authentication:
+  header:
+    name: {{ . | quote }}
+    value_re: "^(.+)$"
+{{- end }}
+{{- end }}
+
+{{/*
+"glerp_issue" annotation for a rule: a link that opens a new GLerp Issue with the subject
+filled in ("[cluster] AlertName site"). Rendered only when glerpIssue.baseUrl is set.
+Usage, inside a rule's annotations block:  {{- include "glerp-monitoring.issueLink" . | nindent 12 }}
+*/}}
+{{- define "glerp-monitoring.issueLink" -}}
+{{- with .Values.glerpIssue.baseUrl -}}
+glerp_issue: '{{ trimSuffix "/" . }}/app/issue/new?issue_type={{ urlquery $.Values.glerpIssue.issueType }}&subject={{ "{{" }} printf "[{{ $.Values.cluster.name }}] %s %s" $labels.alertname (or $labels.site $labels.schedule $labels.node $labels.instance "") | urlquery {{ "}}" }}'
+{{- end -}}
+{{- end }}

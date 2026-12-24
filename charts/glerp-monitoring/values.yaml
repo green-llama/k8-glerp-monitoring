@@ -361,6 +361,11 @@ alertmanager:
   telegram:
     enabled: false
     chatId: 0
+    # Only for testing: send to a fake Telegram API (e.g. a webhook catcher) instead of
+    # api.telegram.org. Leave empty in real installs.
+    apiUrl: ""
+    # Telegram is for OUTAGES ONLY: alerts whose rule sets the label page: telegram.
+    # Everything else is email + Karma (+ the daily digest).
     # Pre-create in the Rancher Monitoring namespace (cattle-monitoring-system):
     #   kubectl create secret generic telegram-alertmanager-secret \
     #     --namespace cattle-monitoring-system --from-literal=bot_token='YOUR_BOT_TOKEN'
@@ -378,6 +383,61 @@ alertmanager:
     webhookSecret:
       name: slack-alertmanager-secret
       key: webhook_url
+
+# ── healthchecks.io dead-man switch ───────────────────────────────────────────
+# An always-firing alert (HealthchecksPing) is sent to a healthchecks.io check every
+# pingEvery. If this cluster's alerting stops, the pings stop and healthchecks.io alerts
+# the team (email + the Telegram group) on its own. One check per cluster.
+# Pre-create the ping URL Secret in prometheusNamespace (cattle-monitoring-system):
+#   kubectl -n cattle-monitoring-system create secret generic healthchecks-ping \
+#     --from-literal=url='https://hc-ping.com/<uuid>'
+healthchecks:
+  enabled: false
+  pingEvery: 5m          # set the healthchecks.io check's period to this; grace ~10m
+  pingUrlSecret:
+    name: healthchecks-ping
+    key: url
+
+# ── Karma: the alert console ─────────────────────────────────────────────────
+# One page that shows alerts from every Alertmanager (this cluster, other clusters,
+# Harvester), deduplicated. Acknowledge = silence with a comment; defer = silence with an
+# end time. Install it on ONE cluster (production). Setup: docs/karma.md
+karma:
+  enabled: false
+  image: ghcr.io/prymitive/karma:v0.134
+  # Public URL, used for the link in Telegram messages and docs. e.g. https://alerts.greenllama.tech
+  publicUrl: ""
+  # Alertmanagers to read. Without secrets, the chart renders the config. For upstreams that
+  # need a token (Rancher's cluster proxy), put the whole karma.yaml in a Secret instead
+  # (e.g. an ExternalSecret template) and set existingConfigSecret. See docs/karma.md.
+  alertmanagers:
+    - name: local
+      uri: http://rancher-monitoring-alertmanager.cattle-monitoring-system.svc:9093
+      readonly: false
+  existingConfigSecret: ""
+  # Hide always-firing plumbing alerts by default (still searchable).
+  defaultFilters:
+    - "alertname!=Watchdog"
+    - "alertname!=HealthchecksPing"
+    - "alertname!=InfoInhibitor"
+  # Who made a silence: take the user from a header set by the sign-in proxy
+  # (e.g. X-Forwarded-User / X-Auth-Request-Email). Empty = silences ask for a name.
+  authHeader: ""
+  ingress:
+    enabled: false
+    host: ""                 # e.g. alerts.greenllama.tech
+    middlewares: []          # e.g. [{name: google-auth, namespace: traefik-system}]
+    tlsSecretName: ""        # empty = entrypoint default certificate
+  resources:
+    requests: {cpu: 10m, memory: 32Mi}
+    limits: {memory: 128Mi}
+
+# ── Links from alerts to GLerp ────────────────────────────────────────────────
+# Adds a "glerp_issue" annotation (a URL) to GLerp rules; Karma shows it as an action, which
+# opens a new GLerp Issue with the subject filled in. Empty baseUrl = no link.
+glerpIssue:
+  baseUrl: ""                # e.g. https://greenllama.tech
+  issueType: "Infrastructure Alert"
 
 # ── Blackbox Exporter subchart values ─────────────────────────────────────────
 blackbox-exporter:

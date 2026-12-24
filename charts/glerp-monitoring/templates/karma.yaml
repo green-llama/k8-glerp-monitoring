@@ -1,0 +1,114 @@
+{{- if .Values.karma.enabled }}
+{{- $name := printf "%s-karma" .Release.Name }}
+{{- if not .Values.karma.existingConfigSecret }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $name }}
+  namespace: {{ .Values.namespace }}
+  labels:
+    {{- include "glerp-monitoring.labels" . | nindent 4 }}
+data:
+  karma.yaml: |
+    {{- include "glerp-monitoring.karmaConfig" . | nindent 4 }}
+---
+{{- end }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}
+  namespace: {{ .Values.namespace }}
+  labels:
+    {{- include "glerp-monitoring.labels" . | nindent 4 }}
+    app.kubernetes.io/component: karma
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: karma
+      app.kubernetes.io/instance: {{ .Release.Name }}
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: karma
+        app.kubernetes.io/instance: {{ .Release.Name }}
+      annotations:
+        {{- if not .Values.karma.existingConfigSecret }}
+        checksum/config: {{ include "glerp-monitoring.karmaConfig" . | sha256sum }}
+        {{- end }}
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65534
+        runAsGroup: 65534
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: karma
+          image: {{ .Values.karma.image }}
+          args: ["--config.file=/etc/karma/karma.yaml"]
+          ports:
+            - {name: http, containerPort: 8080}
+          readinessProbe:
+            httpGet: {path: /health, port: http}
+          livenessProbe:
+            httpGet: {path: /health, port: http}
+            initialDelaySeconds: 10
+          resources:
+            {{- toYaml .Values.karma.resources | nindent 12 }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          volumeMounts:
+            - {name: config, mountPath: /etc/karma, readOnly: true}
+      volumes:
+        - name: config
+          {{- if .Values.karma.existingConfigSecret }}
+          secret:
+            secretName: {{ .Values.karma.existingConfigSecret }}
+          {{- else }}
+          configMap:
+            name: {{ $name }}
+          {{- end }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}
+  namespace: {{ .Values.namespace }}
+  labels:
+    {{- include "glerp-monitoring.labels" . | nindent 4 }}
+spec:
+  selector:
+    app.kubernetes.io/name: karma
+    app.kubernetes.io/instance: {{ .Release.Name }}
+  ports:
+    - {name: http, port: 80, targetPort: http}
+{{- if .Values.karma.ingress.enabled }}
+---
+apiVersion: traefik.io/v1alpha1
+kind: IngressRoute
+metadata:
+  name: {{ $name }}
+  namespace: {{ .Values.namespace }}
+  labels:
+    {{- include "glerp-monitoring.labels" . | nindent 4 }}
+spec:
+  entryPoints: [{{ .Values.ingressEntrypoint }}]
+  routes:
+    - match: Host(`{{ required "karma.ingress.host is required when karma.ingress.enabled" .Values.karma.ingress.host }}`)
+      kind: Rule
+      {{- with .Values.karma.ingress.middlewares }}
+      middlewares:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      services:
+        - name: {{ $name }}
+          port: 80
+  tls:
+    {{- with .Values.karma.ingress.tlsSecretName }}
+    secretName: {{ . }}
+    {{- end }}
+{{- end }}
+{{- end }}
