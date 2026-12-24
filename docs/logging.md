@@ -57,15 +57,14 @@ The API audit log exists only if the cluster writes one. That is G-10 part 1 (PR
 
 ### 2. Other clusters (dev, Rancher management)
 
-On production, open the ingest route. It accepts **inserts only**; nobody can query logs through it.
+On production, open the intake route. It accepts **inserts only**; nobody can query logs through it. The same route also takes Harvester's metrics (`/vm/api/v1/write`, see [harvester.md](harvester.md)).
 
 ```yaml
-victoriaLogs:
-  ingest:
-    enabled: true
-    host: logs-ingest.greenllama.tech
-    basicAuthSecret: logs-ingest-htpasswd   # htpasswd format, key "users", one line per cluster
-    tlsSecretName: ""                       # the cluster's wildcard certificate
+ingest:
+  enabled: true
+  host: ingest.greenllama.tech
+  basicAuthSecret: ingest-htpasswd   # htpasswd format, key "users", one line per sending cluster
+  tlsSecretName: ""                  # the cluster's wildcard certificate
 ```
 
 Create one user per sending cluster with `htpasswd -nbB <cluster> <password>`. Keep the passwords in Vault and deliver them with ESO, like the other secrets. On each sending cluster:
@@ -74,16 +73,16 @@ Create one user per sending cluster with `htpasswd -nbB <cluster> <password>`. K
 vector:
   enabled: true
   sink:
-    generalUrl: https://logs-ingest.greenllama.tech/vlogs
-    auditUrl: https://logs-ingest.greenllama.tech/vlogs-audit
-    basicAuthSecret: logs-ingest-client     # keys: username, password
+    generalUrl: https://ingest.greenllama.tech/vlogs
+    auditUrl: https://ingest.greenllama.tech/vlogs-audit
+    basicAuthSecret: ingest-client          # keys: username, password
 ```
 
 Vector reads that Secret as mounted files. Vector 0.64 no longer expands `${VAR}` in its config, so environment variables will not work here. If production can't be reached, each node buffers up to `vector.bufferBytes` (512 MiB) on disk and sends it later.
 
 ### 3. Harvester (planned)
 
-Harvester has its own logging (the Logging Operator in `cattle-logging-system`). It will send to the same ingest route through an Elasticsearch-compatible output (`/vlogs-audit/insert/elasticsearch/`). That way nothing extra gets installed on the appliance. This is a separate task, still to be written and tested.
+Harvester has its own logging (the Logging Operator in `cattle-logging-system`). It will send to the same intake route through an Elasticsearch-compatible output (`/vlogs-audit/insert/elasticsearch/`), so nothing extra gets installed on the appliance. The plan and the checks to run first are in [harvester.md](harvester.md).
 
 ## Searching logs
 
@@ -115,4 +114,4 @@ A Grafana data source behind Google sign-in comes next, so staff can search with
 - Both stores ran on 2 Gi encrypted volumes, alongside vmalert pointed at a test Alertmanager. A test Vector ran the chart's transforms over sample audit and SSH lines from a ConfigMap.
 - In the store, the audit events had metadata only. A search for the sample password found nothing.
 - The built-in rules `SSHLoginFailuresHigh` and `SecretsOrPermissionsChangedByPerson` fired from the samples, each at its first aligned run. The second fired once for each change made by a person and ignored the system account's read. Both reached the test Alertmanager on the email route. Two test rules (1-minute interval, same queries) also sent their email to the test inbox (Mailpit). `SSHRootLogin` was loaded but not triggered (no root login in the samples).
-- **Not yet run on real nodes:** the Vector DaemonSet with host paths and the ClusterRole, and the ingest route. They need cluster-wide rights, so they are tested on the dev cluster during the 2.7.0 dev release.
+- **Not yet run on real nodes:** the Vector DaemonSet with host paths and the ClusterRole, and the intake route. They need cluster-wide rights, so they are tested on the dev cluster during the 2.7.0 dev release.

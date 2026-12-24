@@ -1,0 +1,96 @@
+{{- if .Values.victoriaLogs.ingest }}
+{{- fail "victoriaLogs.ingest moved to the top-level ingest block (it now also takes metrics). Move host, basicAuthSecret and tlsSecretName there." }}
+{{- end }}
+{{- if .Values.ingest.enabled }}
+{{- $host := required "ingest.host is required" .Values.ingest.host }}
+{{- $logs := .Values.victoriaLogs.enabled }}
+{{- $metrics := and .Values.ingest.metrics .Values.victoriaMetrics.enabled }}
+{{- if not (or $logs $metrics) }}
+{{- fail "ingest.enabled needs victoriaLogs.enabled or (ingest.metrics and victoriaMetrics.enabled): there is nothing to send to." }}
+{{- end }}
+{{- /*
+Intake for other clusters and Harvester, on production only. HTTPS with basic auth, insert
+paths only, so nothing can be read back through this route:
+  /<store>/insert/...   logs into each VictoriaLogs store (Vector, Harvester's logging)
+  /vm/api/v1/write      Prometheus remote write into VictoriaMetrics (Harvester metrics)
+Users: an htpasswd-format Secret (key "users"), one user per sending cluster.
+Setup: docs/logging.md, docs/harvester.md
+*/}}
+---
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: {{ .Release.Name }}-ingest-auth
+  namespace: {{ .Values.namespace }}
+  labels:
+    {{- include "glerp-monitoring.labels" . | nindent 4 }}
+spec:
+  basicAuth:
+    secret: {{ .Values.ingest.basicAuthSecret }}
+    removeHeader: true
+---
+apiVersion: traefik.io/v1alpha1
+kind: IngressRoute
+metadata:
+  name: {{ .Release.Name }}-ingest
+  namespace: {{ .Values.namespace }}
+  labels:
+    {{- include "glerp-monitoring.labels" . | nindent 4 }}
+spec:
+  entryPoints: [{{ .Values.ingressEntrypoint }}]
+  routes:
+    {{- if $logs }}
+    {{- range $store := $.Values.victoriaLogs.stores }}
+    - match: Host(`{{ $host }}`) && PathPrefix(`/{{ $store.name }}/insert/`)
+      kind: Rule
+      middlewares:
+        - name: {{ $.Release.Name }}-ingest-auth
+        - name: {{ $.Release.Name }}-ingest-strip-{{ $store.name }}
+      services:
+        - name: {{ $.Release.Name }}-{{ $store.name }}
+          port: 9428
+    {{- end }}
+    {{- end }}
+    {{- if $metrics }}
+    - match: Host(`{{ $host }}`) && Path(`/vm/api/v1/write`) && Method(`POST`)
+      kind: Rule
+      middlewares:
+        - name: {{ .Release.Name }}-ingest-auth
+        - name: {{ .Release.Name }}-ingest-strip-vm
+      services:
+        - name: {{ .Release.Name }}-victoriametrics
+          port: 8428
+    {{- end }}
+  tls:
+    {{- with .Values.ingest.tlsSecretName }}
+    secretName: {{ . }}
+    {{- end }}
+{{- if $logs }}
+{{- range $store := .Values.victoriaLogs.stores }}
+---
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: {{ $.Release.Name }}-ingest-strip-{{ $store.name }}
+  namespace: {{ $.Values.namespace }}
+  labels:
+    {{- include "glerp-monitoring.labels" $ | nindent 4 }}
+spec:
+  stripPrefix:
+    prefixes: ["/{{ $store.name }}"]
+{{- end }}
+{{- end }}
+{{- if $metrics }}
+---
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: {{ .Release.Name }}-ingest-strip-vm
+  namespace: {{ .Values.namespace }}
+  labels:
+    {{- include "glerp-monitoring.labels" . | nindent 4 }}
+spec:
+  stripPrefix:
+    prefixes: ["/vm"]
+{{- end }}
+{{- end }}

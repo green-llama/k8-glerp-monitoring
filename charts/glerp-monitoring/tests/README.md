@@ -5,7 +5,7 @@ and with which labels and text. Render the rules first, then run the tests:
 
 ```bash
 mkdir -p /tmp/rt && cp tests/*_test.yaml /tmp/rt/
-helm template t . --set snmpExporter.enabled=true --set emailDigest.enabled=true \
+helm template t . --set snmpExporter.enabled=true --set emailDigest.enabled=true --set harvester.enabled=true \
   | python3 -c 'import sys,yaml
 for d in yaml.safe_load_all(sys.stdin):
     if d and d.get("kind")=="PrometheusRule":

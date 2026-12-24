@@ -1,0 +1,38 @@
+rule_files: [t-storage-alerts.yaml]
+evaluation_interval: 1m
+tests:
+  # One volume faults, one is degraded for 70 min, one is degraded for 30 min (a normal
+  # rebuild), one is detached ("unknown"). Only the first two alert.
+  - interval: 1m
+    input_series:
+      - series: 'longhorn_volume_robustness{state="faulted",volume="v1",pvc="data-a",pvc_namespace="site-a"}'
+        values: '0 0 1x80'
+      - series: 'longhorn_volume_robustness{state="degraded",volume="v2",pvc="data-b",pvc_namespace="site-b"}'
+        values: '1x80'
+      - series: 'longhorn_volume_robustness{state="degraded",volume="v3",pvc="data-c",pvc_namespace="site-c"}'
+        values: '1x30 0x50'
+      - series: 'longhorn_volume_robustness{state="unknown",volume="v4",pvc="data-d",pvc_namespace="site-d"}'
+        values: '1x80'
+      - series: 'longhorn_volume_robustness{state="faulted",volume="v4",pvc="data-d",pvc_namespace="site-d"}'
+        values: '0x80'
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: LonghornVolumeFaulted
+        exp_alerts: []
+      - eval_time: 8m
+        alertname: LonghornVolumeFaulted
+        exp_alerts:
+          - exp_labels: {severity: critical, alert_type: storage, cluster: gl-dev2, state: faulted, volume: v1, pvc: data-a, pvc_namespace: site-a}
+            exp_annotations:
+              summary: "CRITICAL: Longhorn volume site-a/data-a faulted"
+              description: "Volume v1 on cluster gl-dev2 has no healthy copy left, so its data cannot be read or written. Check it in the Longhorn UI."
+      - eval_time: 59m
+        alertname: LonghornVolumeDegraded
+        exp_alerts: []
+      - eval_time: 61m
+        alertname: LonghornVolumeDegraded
+        exp_alerts:
+          - exp_labels: {severity: warning, alert_type: storage, cluster: gl-dev2, state: degraded, volume: v2, pvc: data-b, pvc_namespace: site-b}
+            exp_annotations:
+              summary: "Longhorn volume site-b/data-b degraded"
+              description: "Volume v2 on cluster gl-dev2 has had fewer healthy copies than configured for 1h. A normal rebuild after a node restart finishes sooner; check the Longhorn UI for a rebuild that is stuck or a node that is down."

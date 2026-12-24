@@ -51,6 +51,44 @@ spec:
               is using {{ "{{" }} $value | printf "%.1f" {{ "}}" }}% of Longhorn capacity
               (threshold: {{ .Values.alerts.longhornNodeCriticalPct }}%).
 
+        # ── Longhorn volume health ─────────────────────────────────────────────
+        # longhorn_volume_robustness has one series per state, 1 = the current one.
+        # "unknown" is left out: it is what a detached volume reports. On Harvester these
+        # volumes are the VM disks.
+
+        - alert: LonghornVolumeFaulted
+          expr: longhorn_volume_robustness{state="faulted"} == 1
+          for: 5m
+          labels:
+            severity: critical
+            alert_type: storage
+            cluster: {{ .Values.cluster.name | quote }}
+          annotations:
+            {{- include "glerp-monitoring.issueLink" $ }}
+            summary: >-
+              CRITICAL: Longhorn volume {{ "{{" }} $labels.pvc_namespace {{ "}}" }}/{{ "{{" }} $labels.pvc {{ "}}" }} faulted
+            description: >-
+              Volume {{ "{{" }} $labels.volume {{ "}}" }} on cluster {{ .Values.cluster.name }} has no
+              healthy copy left, so its data cannot be read or written. Check it in the Longhorn UI.
+
+        - alert: LonghornVolumeDegraded
+          expr: longhorn_volume_robustness{state="degraded"} == 1
+          for: {{ .Values.alerts.longhornVolumeDegradedFor }}
+          labels:
+            severity: warning
+            alert_type: storage
+            cluster: {{ .Values.cluster.name | quote }}
+          annotations:
+            {{- include "glerp-monitoring.issueLink" $ }}
+            summary: >-
+              Longhorn volume {{ "{{" }} $labels.pvc_namespace {{ "}}" }}/{{ "{{" }} $labels.pvc {{ "}}" }} degraded
+            description: >-
+              Volume {{ "{{" }} $labels.volume {{ "}}" }} on cluster {{ .Values.cluster.name }} has had
+              fewer healthy copies than configured for {{ .Values.alerts.longhornVolumeDegradedFor }}.
+              A normal rebuild after a node restart finishes sooner; check the Longhorn UI for a
+              rebuild that is stuck or a node that is down.
+
+{{- if .Values.alerts.customerStorage }}
         # ── Customer Longhorn allotment ────────────────────────────────────────
         # Compares actual Longhorn usage per namespace against provisioned PVC
         # capacity. label_replace aligns the claimnamespace label from usage
@@ -149,6 +187,7 @@ spec:
               MinIO tenant in namespace {{ "{{" }} $labels.namespace {{ "}}" }}
               is using {{ "{{" }} $value | printf "%.1f" {{ "}}" }}% of usable capacity
               (threshold: {{ .Values.alerts.minioUsageCriticalPct }}%).
+{{- end }}
 
         # ── DirectPV drive space ───────────────────────────────────────────────
 

@@ -100,6 +100,12 @@ alerts:
   # Longhorn node-level thresholds (% of node storage used)
   longhornNodeWarningPct: 80
   longhornNodeCriticalPct: 90
+  # How long a Longhorn volume may stay degraded (rebuilding a copy) before LonghornVolumeDegraded
+  # fires. Harvester's VM disks are large and rebuild slowly: use 2h or more there.
+  longhornVolumeDegradedFor: 1h
+  # Per-customer storage alerts (Longhorn allotment, MinIO usage). false in the Harvester render,
+  # where namespaces hold VMs, not customers.
+  customerStorage: true
   # Per-customer Longhorn allotment thresholds (% of quota used)
   customerLonghornWarningPct: 80
   customerLonghornCriticalPct: 100
@@ -403,6 +409,13 @@ healthchecks:
     name: healthchecks-ping
     key: url
 
+# ── Harvester ────────────────────────────────────────────────────────────────
+# Only for the manifests rendered for Harvester's own monitoring (docs/harvester.md); leave
+# false on the RKE2 clusters. Adds HarvesterHostDown (critical, pages Telegram).
+harvester:
+  enabled: false
+  hostDownMinutes: 5
+
 # ── Karma: the alert console ─────────────────────────────────────────────────
 # One page that shows alerts from every Alertmanager (this cluster, other clusters,
 # Harvester), deduplicated. Acknowledge = silence with a comment; defer = silence with an
@@ -476,13 +489,6 @@ victoriaLogs:
   resources:
     requests: {cpu: 50m, memory: 128Mi}
     limits: {memory: 1Gi}
-  # Intake for other clusters/Harvester over HTTPS with basic auth (insert endpoints only).
-  # basicAuthSecret: htpasswd-format Secret in this namespace, key "users".
-  ingest:
-    enabled: false
-    host: ""                 # e.g. logs-ingest.greenllama.tech
-    basicAuthSecret: logs-ingest-htpasswd
-    tlsSecretName: ""
   # Alerts from logs (vmalert -> the same Alertmanager).
   alerts:
     enabled: false
@@ -492,6 +498,19 @@ victoriaLogs:
     builtinRules: true       # failed SSH logins, root SSH login, Secret/RBAC changes by people
     sshFailuresPer5m: 10
     rules: []                # extra vmalert groups (type: vlogs)
+
+# ── Intake from other clusters and Harvester (logs and metrics) ──────────────
+# On production only. HTTPS with basic auth, insert paths only (nothing can be read back):
+#   https://<host>/<store>/insert/...   logs into each VictoriaLogs store
+#   https://<host>/vm/api/v1/write       Prometheus remote write into VictoriaMetrics
+# basicAuthSecret: htpasswd-format Secret in this namespace, key "users", one user per
+# sending cluster. Setup: docs/logging.md (logs), docs/harvester.md (metrics).
+ingest:
+  enabled: false
+  host: ""                   # e.g. ingest.greenllama.tech
+  basicAuthSecret: ingest-htpasswd
+  tlsSecretName: ""          # the cluster's wildcard certificate
+  metrics: true              # also accept remote write into VictoriaMetrics (Harvester)
 
 # ── Central logs: Vector collector (DaemonSet) ───────────────────────────────
 # On every cluster that sends logs. Needs hostPath mounts: the namespace must allow

@@ -12,6 +12,7 @@ Each cluster's upgrade is a Change Management task (PROJ-0034), approved before 
 | **DirectPVDriveSpaceWarning text** | Names the volume (`volumeID`) instead of an empty "drive". |
 | **Node filesystem rules** | Also ignore `ramfs` (systemd credential mounts, size 0). New `NodeFilesystemMetricsMissing` (warning, email) fires when node-exporter's filesystem collector has failed for 30 minutes, because the disk-space alerts go quiet then. On SELinux-enforcing nodes it fires until node-exporter runs as `spc_t`: set that in rancher-monitoring before this upgrade (README, "Node disk metrics"). |
 | **ZAP runs fail when they scan nothing** | Before, a ZAP run that produced no report (for example, the site timed out) or could not push its results logged a warning and counted as a success, so scans could stop with no sign. Now the run fails, is retried once, and a failure is listed by JobFailed in the next email digest. On dev the backuptest scan has produced no report since 2026-12-13, so expect it to show there. |
+| **Longhorn volume health alerts** | New: `LonghornVolumeFaulted` (critical, 5 min: no healthy copy, the data can't be used) and `LonghornVolumeDegraded` (warning, after `alerts.longhornVolumeDegradedFor`, default 1h: a copy missing longer than a normal rebuild). On dev no volume was degraded or faulted in the 2 days checked (2026-12-24). Detached volumes ("unknown") don't alert. |
 | **VictoriaMetrics resources** | Defaults raised: CPU limit 200m → 1, memory limit 256Mi → 1Gi, memory request 64Mi → 256Mi. At 256Mi its page cache was squeezed and queries took 2-9 s. The pod restarts once on upgrade. Values you set in `victoriaMetrics.resources` still win. |
 | **Longhorn client metrics dropped** | The Longhorn ServiceMonitor now drops `longhorn_rest_client_*` and `longhorn_workqueue_*` at scrape (`longhorn.serviceMonitor.dropMetrics`). On dev that is about 113k series: a quarter of Prometheus and 94 % of VictoriaMetrics. Nothing in this chart uses them. Old series age out of VictoriaMetrics with its retention. |
 
@@ -35,7 +36,8 @@ Everything else in 2.7.0 is **off by default**: Karma, healthchecks.io, iDRAC SN
 | Karma | Rancher user + token (Rancher admin), ExternalSecret, Rancher's internal address | docs/karma.md |
 | healthchecks.io | one check per Alertmanager; ping URL in Vault → Secret `healthchecks-ping` | values `healthchecks.*` |
 | iDRAC hardware | SNMPv3 user + IP filter on each iDRAC; Secret `idrac-snmp-credentials` | docs/idrac-snmp.md |
-| Central logs | production: stores + vmalert; other clusters: ingest route, then Vector | docs/logging.md |
+| Central logs | production: stores + vmalert; other clusters: the intake route (`ingest.*`, top level), then Vector | docs/logging.md |
+| Harvester | read-only checks first; then rendered rules and receivers on Harvester, remote write over the same intake route | docs/harvester.md |
 | GLerp Issue link | Issue Type "Infrastructure Alert" on greenllama.tech; `glerpIssue.baseUrl` | README, Karma section |
 | Alert history and a narrower filter | replace each cluster's remoteWrite keep list (Rancher Monitoring values) with the README's. It forwards exactly what the dashboards read from VictoriaMetrics, plus `ALERTS`: about 1.8k series on dev instead of 122k | README, Installation |
 

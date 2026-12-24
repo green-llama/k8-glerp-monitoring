@@ -1,0 +1,23 @@
+rule_files: [t-harvester-alerts.yaml]
+evaluation_interval: 1m
+tests:
+  # host-a goes NotReady, host-b becomes unknown (unreachable) for 3 minutes only, host-c stays Ready.
+  - interval: 1m
+    input_series:
+      - series: 'kube_node_status_condition{condition="Ready",status="true",node="host-a"}'
+        values: '1 1 0x20'
+      - series: 'kube_node_status_condition{condition="Ready",status="true",node="host-b"}'
+        values: '1 0 0 0 1x18'
+      - series: 'kube_node_status_condition{condition="Ready",status="true",node="host-c"}'
+        values: '1x22'
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: HarvesterHostDown
+        exp_alerts: []
+      - eval_time: 8m
+        alertname: HarvesterHostDown
+        exp_alerts:
+          - exp_labels: {severity: critical, page: telegram, alert_type: harvester, cluster: gl-dev2, condition: Ready, status: "true", node: host-a}
+            exp_annotations:
+              summary: "Harvester host DOWN: host-a"
+              description: "Harvester host host-a has not been Ready for 5 minutes. Its virtual machines, including RKE2 cluster nodes, may be down or moving to other hosts. Check the Harvester UI and the server's iDRAC."

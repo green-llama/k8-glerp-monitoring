@@ -1,0 +1,38 @@
+{{- if .Values.harvester.enabled }}
+{{- /*
+Rules for Harvester's own monitoring. Not installed with the chart: rendered and applied to
+Harvester with kubectl, together with the receivers and the storage rules (docs/harvester.md).
+Harvester's Longhorn (the VM disks) and host disks are covered by the storage rules.
+*/}}
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: {{ .Release.Name }}-harvester-alerts
+  namespace: {{ .Values.namespace }}
+  labels:
+    {{- include "glerp-monitoring.labels" . | nindent 4 }}
+    {{- include "glerp-monitoring.prometheusRuleLabels" . | nindent 4 }}
+spec:
+  groups:
+    - name: glerp.harvester
+      rules:
+        # A host that stops reporting Ready (false or unknown). Its VMs, including RKE2
+        # cluster nodes, may be down or moving to other hosts. Planned host maintenance:
+        # silence this in Karma first (docs/alert-response.md).
+        - alert: HarvesterHostDown
+          expr: kube_node_status_condition{condition="Ready",status="true"} == 0
+          for: {{ .Values.harvester.hostDownMinutes }}m
+          labels:
+            severity: critical
+            page: telegram   # outage: also goes to the Telegram group
+            alert_type: harvester
+            cluster: {{ .Values.cluster.name | quote }}
+          annotations:
+            {{- include "glerp-monitoring.issueLink" $ }}
+            summary: "Harvester host DOWN: {{ "{{" }} $labels.node {{ "}}" }}"
+            description: >-
+              Harvester host {{ "{{" }} $labels.node {{ "}}" }} has not been Ready for
+              {{ .Values.harvester.hostDownMinutes }} minutes. Its virtual machines, including
+              RKE2 cluster nodes, may be down or moving to other hosts. Check the Harvester UI
+              and the server's iDRAC.
+{{- end }}
