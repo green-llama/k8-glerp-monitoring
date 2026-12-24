@@ -1,0 +1,37 @@
+{{- if and .Values.snmpExporter.enabled .Values.snmpExporter.targets }}
+{{- /*
+iDRACs over SNMPv3, scraped by this cluster's Prometheus through snmp_exporter. One target
+per iDRAC; "host" is the server's name (used in alerts and Telegram). A ScrapeConfig object
+(Rancher Monitoring selects them by the release label), so glerp-monitoring's own
+additional-scrape-configs Secret stays untouched.
+*/}}
+apiVersion: monitoring.coreos.com/v1alpha1
+kind: ScrapeConfig
+metadata:
+  name: {{ .Release.Name }}-idrac-snmp
+  namespace: {{ .Values.namespace }}
+  labels:
+    {{- include "glerp-alerting-hub.labels" . | nindent 4 }}
+    {{- include "glerp-alerting-hub.prometheusRuleLabels" . | nindent 4 }}
+spec:
+  jobName: idrac-snmp
+  scrapeInterval: {{ .Values.snmpExporter.scrapeInterval }}
+  scrapeTimeout: {{ .Values.snmpExporter.scrapeTimeout }}
+  metricsPath: /snmp
+  params:
+    module: [dell_idrac]
+    auth: [idrac_v3]
+  staticConfigs:
+    {{- range .Values.snmpExporter.targets }}
+    - targets: [{{ .address | quote }}]
+      labels:
+        host: {{ .name | quote }}
+    {{- end }}
+  relabelings:
+    - sourceLabels: [__address__]
+      targetLabel: __param_target
+    - sourceLabels: [__param_target]
+      targetLabel: instance
+    - targetLabel: __address__
+      replacement: {{ printf "%s-snmp-exporter.%s.svc:9116" .Release.Name .Values.namespace | quote }}
+{{- end }}

@@ -1,0 +1,78 @@
+{{- if .Values.eso.enabled }}
+{{- $am := .Values.alertmanager }}
+{{- /*
+Receiver Secrets for the AlertmanagerConfig, read from Vault into Rancher Monitoring's
+namespace. Not generated: they come from outside (SMTP provider, Telegram, healthchecks.io).
+importExisting copies today's hand-made Secrets into Vault once (IfNotExists).
+The SMTP Secret must exist before the main AlertmanagerConfig is valid: on the first install,
+import it or put it in Vault first (README, "First install").
+*/}}
+{{- $items := list (dict "name" "smtp" "key" "password") }}
+{{- if $am.telegram.enabled }}{{ $items = append $items (dict "name" "telegram" "key" "bot_token") }}{{ end }}
+{{- if $am.slack.enabled }}{{ $items = append $items (dict "name" "slack" "key" "webhook_url") }}{{ end }}
+{{- range $i := $items }}
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: glerp-alerting-{{ $i.name }}
+  namespace: {{ $.Values.prometheusNamespace }}
+  labels:
+    {{- include "glerp-alerting-hub.labels" $ | nindent 4 }}
+spec:
+  refreshInterval: {{ $.Values.eso.refreshInterval }}
+  secretStoreRef: {kind: ClusterSecretStore, name: {{ $.Values.eso.readStore }}}
+  target:
+    name: glerp-alerting-{{ $i.name }}
+    creationPolicy: Owner
+  data:
+    - secretKey: {{ $i.key }}
+      remoteRef: {key: {{ include "glerp-alerting-hub.vaultKey" (dict "ctx" $ "name" $i.name) }}, property: {{ $i.key }}}
+{{- end }}
+{{- if .Values.healthchecks.enabled }}
+---
+# One ping URL per cluster, the property named after the cluster:
+#   vault kv put <mount>/<path>/healthchecks prod-pec-cluster=https://hc-ping.com/<uuid> ...
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: glerp-healthchecks-ping
+  namespace: {{ .Values.prometheusNamespace }}
+  labels:
+    {{- include "glerp-alerting-hub.labels" . | nindent 4 }}
+spec:
+  refreshInterval: {{ .Values.eso.refreshInterval }}
+  secretStoreRef: {kind: ClusterSecretStore, name: {{ .Values.eso.readStore }}}
+  target:
+    name: glerp-healthchecks-ping
+    creationPolicy: Owner
+  dataFrom:
+    - extract: {key: {{ include "glerp-alerting-hub.vaultKey" (dict "ctx" . "name" "healthchecks") }}}
+{{- end }}
+{{- range $name, $imp := $am.importExisting }}
+{{- if $imp.enabled }}
+---
+apiVersion: external-secrets.io/v1alpha1
+kind: PushSecret
+metadata:
+  name: {{ $.Release.Name }}-import-{{ $name }}
+  namespace: {{ $.Values.prometheusNamespace }}
+  labels:
+    {{- include "glerp-alerting-hub.labels" $ | nindent 4 }}
+spec:
+  refreshInterval: {{ $.Values.eso.refreshInterval }}
+  updatePolicy: IfNotExists
+  deletionPolicy: None
+  secretStoreRefs:
+    - {kind: ClusterSecretStore, name: {{ $.Values.eso.pushStore }}}
+  selector:
+    secret: {name: {{ $imp.secret }}}
+  data:
+    - match:
+        secretKey: {{ $imp.key }}
+        remoteRef:
+          remoteKey: {{ $.Values.eso.path }}/{{ $name }}
+          property: {{ ternary "password" "bot_token" (eq $name "smtp") }}
+{{- end }}
+{{- end }}
+{{- end }}

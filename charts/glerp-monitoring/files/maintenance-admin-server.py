@@ -7,6 +7,7 @@ AlertManager silence.  Deletion expires the silence, removes the VM samples,
 and permanently deletes the Grafana annotation (blue band removed from dashboards).
 """
 import base64
+import hmac
 import html
 import json
 import os
@@ -21,8 +22,20 @@ VM_URL        = os.environ.get("VM_URL",        "http://localhost:8428")
 GRAFANA_URL   = os.environ.get("GRAFANA_URL",   "http://localhost:3000")
 GRAFANA_TOKEN = os.environ.get("GRAFANA_TOKEN", "")
 AM_URL        = os.environ.get("AM_URL",        "http://localhost:9093")
-ADMIN_USER    = os.environ.get("ADMIN_USERNAME", "admin")
-ADMIN_PASS    = os.environ.get("ADMIN_PASSWORD", "changeme")
+# Sign-in. header: the user name from a header the sign-in proxy (google-mfa) sets; Traefik
+# replaces any copy a client sends, and a NetworkPolicy lets only Traefik reach this pod.
+# basic: HTTP basic auth with ADMIN_USERNAME / ADMIN_PASSWORD.
+AUTH_MODE     = os.environ.get("AUTH_MODE", "header")
+AUTH_HEADER   = os.environ.get("AUTH_HEADER", "X-Forwarded-User")
+ADMIN_USER    = os.environ.get("ADMIN_USERNAME", "")
+ADMIN_PASS    = os.environ.get("ADMIN_PASSWORD", "")
+# The Alertmanager that delivers this cluster's alerts. On clusters other than production it
+# is production's, through the intake route, with this cluster's intake user and password.
+AM_USERNAME   = os.environ.get("AM_USERNAME", "")
+AM_PASSWORD   = os.environ.get("AM_PASSWORD", "")
+# This cluster's name: every silence is limited to it, so a window here never silences
+# another cluster's alerts in the shared Alertmanager.
+CLUSTER       = os.environ.get("CLUSTER", "")
 
 METRIC_WINDOW  = "glerp_maintenance_window"
 METRIC_EXCUSED = "glerp_maintenance_excused_failures"
@@ -182,6 +195,9 @@ def grafana(method, path, body=None):
 
 def alertmanager(method, path, body=None):
     hdrs = {}
+    if AM_USERNAME:
+        cred = base64.b64encode(f"{AM_USERNAME}:{AM_PASSWORD}".encode()).decode()
+        hdrs["Authorization"] = f"Basic {cred}"
     if body is not None:
         hdrs["Content-Type"] = "application/json"
         body = json.dumps(body)
@@ -288,12 +304,12 @@ def delete_metric(site, start_ms, end_ms):
     return 204, ""
 
 
-def create_annotation(site, start_ms, end_ms, description, silence_id=""):
+def create_annotation(site, start_ms, end_ms, description, silence_id="", user=""):
     tags = ["maintenance", ("all" if site == "__all__" else site)]
     if silence_id:
         tags.append(f"silence:{silence_id}")
     return grafana("POST", "/api/annotations", {
-        "text":    description,
+        "text":    f"{description} (by {user})" if user else description,
         "tags":    tags,
         "time":    start_ms,
         "timeEnd": end_ms,
@@ -312,18 +328,21 @@ def mark_annotation_deleted(ann_id, original_ann, delete_comment):
     return grafana("DELETE", f"/api/annotations/{ann_id}")
 
 
-def create_silence(site, start_iso, end_iso, description):
+def create_silence(site, start_iso, end_iso, description, user=""):
     if site == "__all__":
         matchers = [{"name": "alertname", "value": "GLerp.*",
                      "isRegex": True,  "isEqual": True}]
     else:
         matchers = [{"name": "site", "value": site,
                      "isRegex": False, "isEqual": True}]
+    if CLUSTER:
+        matchers.append({"name": "cluster", "value": CLUSTER,
+                         "isRegex": False, "isEqual": True})
     st, body = alertmanager("POST", "/api/v2/silences", {
         "matchers":  matchers,
         "startsAt":  start_iso,
         "endsAt":    end_iso,
-        "createdBy": "glerp-maintenance-admin",
+        "createdBy": user or "glerp-maintenance-admin",
         "comment":   description,
     })
     silence_id = ""
@@ -338,7 +357,7 @@ def create_silence(site, start_iso, end_iso, description):
 
 def expire_silence(silence_id):
     """Expire an AlertManager silence immediately."""
-    return alertmanager("DELETE", f"/api/v2/silences/{silence_id}")
+    return alertmanager("DELETE", f"/api/v2/silence/{silence_id}")
 
 
 def parse_local_dt(s, tz_offset_minutes=0):
@@ -546,18 +565,24 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self, fmt, *args):
         pass
 
-    def _auth_ok(self):
+    def _user(self):
+        """The signed-in user's name, or "" when the request is not signed in."""
+        if AUTH_MODE == "header":
+            return self.headers.get(AUTH_HEADER, "").strip()
         hdr = self.headers.get("Authorization", "")
-        if not hdr.startswith("Basic "):
-            return False
+        if not (hdr.startswith("Basic ") and ADMIN_USER and ADMIN_PASS):
+            return ""
         try:
-            raw = base64.b64decode(hdr[6:]).decode()
-            u, p = raw.split(":", 1)
-            return u == ADMIN_USER and p == ADMIN_PASS
+            u, p = base64.b64decode(hdr[6:]).decode().split(":", 1)
         except Exception:
-            return False
+            return ""
+        ok = hmac.compare_digest(u, ADMIN_USER) & hmac.compare_digest(p, ADMIN_PASS)
+        return u if ok else ""
 
     def _challenge(self):
+        if AUTH_MODE == "header":
+            self._send_html("<h1>403 Sign in through the maintenance page's address</h1>", 403)
+            return
         self.send_response(401)
         self.send_header("WWW-Authenticate", 'Basic realm="GLerp Maintenance Admin"')
         self.send_header("Content-Type", "text/html")
@@ -591,13 +616,14 @@ class Handler(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(b"ok")
             return
-        if not self._auth_ok():
+        if not self._user():
             self._challenge()
             return
         self._send_html(self._render())
 
     def do_POST(self):
-        if not self._auth_ok():
+        user = self._user()
+        if not user:
             self._challenge()
             return
 
@@ -659,7 +685,7 @@ class Handler(BaseHTTPRequestHandler):
 
             # 2. Create AlertManager silence (do this before annotation so we
             #    can store the silence ID in the annotation tags)
-            st, am_err, silence_id = create_silence(site, start_iso, end_iso, description)
+            st, am_err, silence_id = create_silence(site, start_iso, end_iso, description, user)
             if st not in (200, 201):
                 if st == 400 and "past" in am_err.lower():
                     notices.append(
@@ -671,7 +697,7 @@ class Handler(BaseHTTPRequestHandler):
                     errors.append(f"AlertManager silence failed (HTTP {st}): {am_err}")
 
             # 3. Create Grafana annotation (carries silence ID in tags)
-            st, _ = create_annotation(site, start_ms, end_ms, description, silence_id)
+            st, _ = create_annotation(site, start_ms, end_ms, description, silence_id, user)
             if st not in (200, 204):
                 errors.append(f"Grafana annotation failed (HTTP {st}) — check GRAFANA_TOKEN")
 

@@ -9,7 +9,7 @@ metadata:
   name: {{ $name }}
   namespace: {{ .Values.namespace }}
   labels:
-    {{- include "glerp-monitoring.labels" . | nindent 4 }}
+    {{- include "glerp-alerting-hub.labels" . | nindent 4 }}
 data:
   snmp.yml: |
     {{- .Files.Get "files/snmp-idrac.yml" | nindent 4 }}
@@ -20,7 +20,7 @@ metadata:
   name: {{ $name }}
   namespace: {{ .Values.namespace }}
   labels:
-    {{- include "glerp-monitoring.labels" . | nindent 4 }}
+    {{- include "glerp-alerting-hub.labels" . | nindent 4 }}
     app.kubernetes.io/component: snmp-exporter
 spec:
   replicas: 1
@@ -78,7 +78,7 @@ metadata:
   name: {{ $name }}
   namespace: {{ .Values.namespace }}
   labels:
-    {{- include "glerp-monitoring.labels" . | nindent 4 }}
+    {{- include "glerp-alerting-hub.labels" . | nindent 4 }}
 spec:
   selector:
     app.kubernetes.io/name: snmp-exporter

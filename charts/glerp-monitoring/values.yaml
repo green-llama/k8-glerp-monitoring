@@ -1,4 +1,5 @@
-# glerp-monitoring v2 chart values.
+# glerp-monitoring 3.x chart values. Alert rules and delivery: glerp-monitoring-agent and
+# glerp-alerting-hub (docs/upgrade-3.0.0.md).
 # Override these in the Rancher GUI when installing the chart.
 # All cluster-specific settings are here — no values are hardcoded in templates.
 
@@ -96,15 +97,9 @@ alerts:
   # Fraction of internet probes that must fail to declare ISP down (0.5 = majority)
   ispFailureThreshold: "0.5"
 
-  # ── Storage ──────────────────────────────────────────────────────────────────
-  # Longhorn node-level thresholds (% of node storage used)
-  longhornNodeWarningPct: 80
-  longhornNodeCriticalPct: 90
-  # How long a Longhorn volume may stay degraded (rebuilding a copy) before LonghornVolumeDegraded
-  # fires. Harvester's VM disks are large and rebuild slowly: use 2h or more there.
-  longhornVolumeDegradedFor: 1h
-  # Per-customer storage alerts (Longhorn allotment, MinIO usage). false in the Harvester render,
-  # where namespaces hold VMs, not customers.
+  # ── Customer storage ─────────────────────────────────────────────────────────
+  # (Longhorn, DirectPV and node disk thresholds moved to glerp-monitoring-agent in 3.0.0.)
+  # Per-customer storage alerts (Longhorn allotment, MinIO usage).
   customerStorage: true
   # Per-customer Longhorn allotment thresholds (% of quota used)
   customerLonghornWarningPct: 80
@@ -112,32 +107,6 @@ alerts:
   # Per-customer MinIO usable capacity thresholds (% of usable used)
   minioUsageWarningPct: 80
   minioUsageCriticalPct: 95
-  # DirectPV drive-level thresholds
-  directpvDriveWarningPct: 80
-  # Node filesystem thresholds (% of filesystem used, non-tmpfs)
-  nodeFilesystemWarningPct: 80
-  nodeFilesystemCriticalPct: 90
-
-# ── Email digest ──────────────────────────────────────────────────────────────
-# One scheduled email listing open problems that can wait until morning: backups, stuck or
-# failed jobs, pods that can't start, volumes nearly full. Nothing open = no email.
-# Never goes to Telegram or Slack. Setup: docs/email-digest.md
-emailDigest:
-  enabled: false
-  # When to send it: cron format, UTC (minute hour day month weekday). Examples:
-  #   "0 14 * * *"      every day       "0 14 * * 1-5"  Monday to Friday
-  #   "0 14 * * 1,4"    Mon and Thu     "0 14 * * 1"    Mondays
-  #   "0 14 */3 * *"    every 3 days, starting again on the 1st of each month
-  # A longer gap means a missed backup can go unnoticed for that long.
-  schedule: "0 14 * * *"     # 8 AM Central (9 AM in summer)
-  # Day of the "alerting works" email, sent even when nothing is wrong. Same time of day.
-  heartbeatDay: monday
-  backupMaxAgeHours: 26  # daily backups: Velero and Rancher
-  etcdMaxAgeHours: 8     # etcd snapshots run every 6 hours
-  volumeFullPct: 90
-  # Which backups this cluster has
-  velero: true
-  rancherBackup: false   # true only on the Rancher management cluster
 
 # ── SLA target ─────────────────────────────────────────────────────────────────
 sla:
@@ -145,15 +114,9 @@ sla:
   targetPercent: 99.5
 
 # ── Maintenance Window Admin ───────────────────────────────────────────────────
-# Optional browser-based tool for defining maintenance windows.
-# Writes glerp_maintenance_window metric to VictoriaMetrics, creates a Grafana
-# annotation, and creates an AlertManager silence — all in one form submission.
-#
-# One-time setup (ops team):
-#   1. Create a Grafana service account token (Editor role):
-#      Grafana → Administration → Service accounts → Add service account token
-#   2. Set grafanaToken, auth.password, and hostname below
-#   3. helm upgrade with maintenanceAdmin.enabled: true
+# Form for maintenance windows: writes glerp_maintenance_window to VictoriaMetrics, a Grafana
+# annotation, and an Alertmanager silence, in one submission. Nothing to set by hand: sign-in
+# is the Google sign-in, the Grafana token is made by ESO. Needs ESO on the cluster.
 maintenanceAdmin:
   enabled: false
   # External hostname for the admin form (bare DNS name, no port).
@@ -162,16 +125,34 @@ maintenanceAdmin:
   externalDnsTarget: ""
   # External port when served on a non-standard HTTPS port (e.g. "10443" for dev).
   port: ""
+  auth:
+    # header: the user googleMfaMiddleware signed in (the header it sets). No second password,
+    #   and each window records who scheduled it.
+    # basic: user name + a password ESO generates into Vault (<eso.path>/maintenance-admin).
+    mode: header
+    header: X-Forwarded-User
+    username: admin          # basic mode only
+  # Who may reach the pod. In header mode only Traefik may, or the header could be forged.
+  # If Traefik runs with hostNetwork, use an ipBlock with the node addresses instead.
+  networkPolicy:
+    from:
+      - namespaceSelector:
+          matchLabels:
+            kubernetes.io/metadata.name: traefik-system
   # Internal Grafana URL (default works with Rancher Monitoring)
   grafanaUrl: "http://rancher-monitoring-grafana.cattle-monitoring-system.svc.cluster.local"
-  # Grafana service account token with Editor role — REQUIRED when enabled
-  grafanaToken: ""
-  # Internal AlertManager URL (default works with Rancher Monitoring)
+  # Grafana's admin login (Rancher's Secret, in prometheusNamespace). ESO uses it once to make
+  # the service account glerp-maintenance-admin (Editor) and its token.
+  grafanaAdmin:
+    user: admin
+    secret: rancher-monitoring-grafana
+    passwordKey: admin-password
+  # The Alertmanager that delivers this cluster's alerts, where silences must go.
+  # Production: the local one (default). Other clusters: production's, through the intake
+  # route, e.g. https://ingest.greenllama.tech/alertmanager with alertmanagerAuthSecret set to
+  # the intake client Secret from glerp-monitoring-agent (glerp-ingest-client).
   alertmanagerUrl: "http://rancher-monitoring-alertmanager.cattle-monitoring-system.svc.cluster.local:9093"
-  auth:
-    username: "admin"
-    # Set a strong password — this is the only protection for the admin form
-    password: ""
+  alertmanagerAuthSecret: ""
   # TLS Secret in traefik-system holding the wildcard cert.
   tlsSecretName: "letsencrypt-greenllama-tech-tls"
   # Google MFA middleware reference (must exist in traefik-system).
@@ -179,33 +160,13 @@ maintenanceAdmin:
     name: "google-mfa"
     namespace: "traefik-system"
 
-# ── Longhorn storage monitoring ────────────────────────────────────────────────
-# Longhorn manager exposes Prometheus metrics on port 9500 at /metrics.
-# This chart creates a ServiceMonitor targeting the longhorn-manager service.
-longhorn:
-  enabled: true
-  # Namespace where Longhorn is deployed.
-  namespace: longhorn-system
-  serviceMonitor:
-    scrapeInterval: "60s"
-    scrapeTimeout: "30s"
-    # Metric names dropped at scrape. Longhorn's internal API-client and work-queue
-    # histograms carry a url label with thousands of values. On dev they were about
-    # 113k series: a quarter of Prometheus and 94 % of VictoriaMetrics (2026-12-24).
-    # No dashboard or rule in this chart uses them. Set to "" to keep everything.
-    dropMetrics: "longhorn_(rest_client|workqueue)_.*"
-
-# ── DirectPV storage monitoring ────────────────────────────────────────────────
-# DirectPV is MinIO's CSI driver for direct-attached storage.
-directpv:
-  enabled: true
-  # Namespace where DirectPV is deployed.
-  namespace: directpv
-  # The node-server pods are found by their "metrics" port; no pod selector to set.
-  # (podSelectorKey/podSelectorValue were removed in 2.7.0 and are ignored if still set.)
-  serviceMonitor:
-    scrapeInterval: "60s"
-    scrapeTimeout: "30s"
+# ── ESO stores (Maintenance Admin basic mode) ─────────────────────────────────
+# ExternalSecret keys: <mount>/data/<path>/...; PushSecret writes with pushStore.
+eso:
+  readStore: vault-backend
+  pushStore: vault-pushwriter
+  mount: secret
+  path: glerp-monitoring
 
 # ── Customer list ──────────────────────────────────────────────────────────────
 # OPTIONAL — only needed if you want per-customer Longhorn soft-cap quota alerts.
@@ -346,195 +307,6 @@ ghcrRegistryAuth:
       namespaceSelector:
         matchLabels:
           glerp.io/private-registry: "true"
-
-# ── AlertManager receivers ────────────────────────────────────────────────────
-# Unified configuration — all alert types (uptime, storage, security) route here.
-alertmanager:
-  email:
-    smarthost: "smtp.example.com:587"
-    from: "alerts@greenllama.tech"
-    # Recipient(s) — comma-separated for multiple
-    to: "alerts@greenllama.tech"
-    authUsername: "alerts@greenllama.tech"
-    # Pre-create this Secret before installing the chart. It MUST live in the
-    # Rancher Monitoring namespace (prometheusNamespace, default
-    # cattle-monitoring-system) — the AlertmanagerConfig is deployed there and
-    # Prometheus Operator can only read secrets in the config's own namespace:
-    #   kubectl create secret generic alertmanager-smtp-secret \
-    #     --namespace cattle-monitoring-system \
-    #     --from-literal=smtp_auth_password='YOUR_PASSWORD'
-    passwordSecret:
-      name: alertmanager-smtp-secret
-      key: smtp_auth_password
-    requireTLS: true
-
-  # ── Telegram (optional) ─────────────────────────────────────────────────────
-  telegram:
-    enabled: false
-    chatId: 0
-    # Only for testing: send to a fake Telegram API (e.g. a webhook catcher) instead of
-    # api.telegram.org. Leave empty in real installs.
-    apiUrl: ""
-    # Telegram is for OUTAGES ONLY: alerts whose rule sets the label page: telegram.
-    # Everything else is email + Karma (+ the daily digest).
-    # Pre-create in the Rancher Monitoring namespace (cattle-monitoring-system):
-    #   kubectl create secret generic telegram-alertmanager-secret \
-    #     --namespace cattle-monitoring-system --from-literal=bot_token='YOUR_BOT_TOKEN'
-    botTokenSecret:
-      name: telegram-alertmanager-secret
-      key: bot_token
-
-  # ── Slack (optional) ────────────────────────────────────────────────────────
-  slack:
-    enabled: false
-    channel: "#alerts"
-    # Pre-create in the Rancher Monitoring namespace (cattle-monitoring-system):
-    #   kubectl create secret generic slack-alertmanager-secret \
-    #     --namespace cattle-monitoring-system --from-literal=webhook_url='YOUR_WEBHOOK_URL'
-    webhookSecret:
-      name: slack-alertmanager-secret
-      key: webhook_url
-
-# ── healthchecks.io dead-man switch ───────────────────────────────────────────
-# An always-firing alert (HealthchecksPing) is sent to a healthchecks.io check every
-# pingEvery. If this cluster's alerting stops, the pings stop and healthchecks.io alerts
-# the team (email + the Telegram group) on its own. One check per cluster.
-# Pre-create the ping URL Secret in prometheusNamespace (cattle-monitoring-system):
-#   kubectl -n cattle-monitoring-system create secret generic healthchecks-ping \
-#     --from-literal=url='https://hc-ping.com/<uuid>'
-healthchecks:
-  enabled: false
-  pingEvery: 5m          # set the healthchecks.io check's period to this; grace ~10m
-  pingUrlSecret:
-    name: healthchecks-ping
-    key: url
-
-# ── Harvester ────────────────────────────────────────────────────────────────
-# Only for the manifests rendered for Harvester's own monitoring (docs/harvester.md); leave
-# false on the RKE2 clusters. Adds HarvesterHostDown (critical, pages Telegram).
-harvester:
-  enabled: false
-  hostDownMinutes: 5
-
-# ── Karma: the alert console ─────────────────────────────────────────────────
-# One page that shows alerts from every Alertmanager (this cluster, other clusters,
-# Harvester), deduplicated. Acknowledge = silence with a comment; defer = silence with an
-# end time. Install it on ONE cluster (production). Setup: docs/karma.md
-karma:
-  enabled: false
-  image: ghcr.io/prymitive/karma:v0.134
-  # Public URL, used for the link in Telegram messages and docs. e.g. https://alerts.greenllama.tech
-  publicUrl: ""
-  # Alertmanagers to read. Without secrets, the chart renders the config. For upstreams that
-  # need a token (Rancher's cluster proxy), put the whole karma.yaml in a Secret instead
-  # (e.g. an ExternalSecret template) and set existingConfigSecret. See docs/karma.md.
-  alertmanagers:
-    - name: local
-      uri: http://rancher-monitoring-alertmanager.cattle-monitoring-system.svc:9093
-      readonly: false
-  existingConfigSecret: ""
-  # Hide always-firing plumbing alerts by default (still searchable).
-  defaultFilters:
-    - "alertname!=Watchdog"
-    - "alertname!=HealthchecksPing"
-    - "alertname!=InfoInhibitor"
-  # Who made a silence: take the user from a header set by the sign-in proxy
-  # (e.g. X-Forwarded-User / X-Auth-Request-Email). Empty = silences ask for a name.
-  authHeader: ""
-  ingress:
-    enabled: false
-    host: ""                 # e.g. alerts.greenllama.tech
-    middlewares: []          # e.g. [{name: google-mfa, namespace: traefik-system}]
-    tlsSecretName: ""        # empty = entrypoint default certificate
-  resources:
-    requests: {cpu: 10m, memory: 32Mi}
-    limits: {memory: 128Mi}
-
-# ── Server hardware: iDRAC over SNMPv3 ───────────────────────────────────────
-# Prometheus snmp_exporter polls each iDRAC (Dell IDRAC-MIB) for overall status, power
-# supplies, fans, temperatures, memory, disks and RAID. Install on ONE cluster (production).
-# Needs on every iDRAC: SNMP agent on, SNMPv3 only, a read-only user with SHA + AES, and the
-# iDRAC IP filter limited to the cluster nodes. Setup: docs/idrac-snmp.md
-# Credentials Secret in .Values.namespace, keys SNMP_USERNAME, SNMP_AUTH_PASSWORD, SNMP_PRIV_PASSWORD
-# (e.g. from Vault via ExternalSecret). Never put them in values.
-snmpExporter:
-  enabled: false
-  image: prom/snmp-exporter:v0.31.0
-  credentialsSecret: idrac-snmp-credentials
-  scrapeInterval: 60s
-  scrapeTimeout: 50s       # older iDRACs answer slowly; keep below scrapeInterval
-  targets: []
-  #  - {name: ds730-0, address: 10.0.0.50}
-  resources:
-    requests: {cpu: 10m, memory: 32Mi}
-    limits: {memory: 128Mi}
-
-# ── Central logs: VictoriaLogs stores ────────────────────────────────────────
-# Install on ONE cluster (production); other clusters and Harvester send to it.
-# One instance per store, because retention is per instance. Logs can contain client
-# content, so the volumes are on an encrypted StorageClass. Setup: docs/logging.md
-victoriaLogs:
-  enabled: false
-  image: victoriametrics/victoria-logs:v1.56.0
-  # Encrypted RWO class (the name is historical; it is the cluster's encrypted RWO class).
-  storageClass: longhorn-crypto-mariadb-rwo
-  maxDiskUsagePercent: 85    # drop oldest data before the volume fills, whatever the retention
-  stores:
-    - name: vlogs            # pod and system logs
-      retention: 90d
-      size: 20Gi
-    - name: vlogs-audit      # Kubernetes API audit, SSH/sudo, Harvester audit
-      retention: 365d
-      size: 20Gi
-  resources:
-    requests: {cpu: 50m, memory: 128Mi}
-    limits: {memory: 1Gi}
-  # Alerts from logs (vmalert -> the same Alertmanager).
-  alerts:
-    enabled: false
-    image: victoriametrics/vmalert:v1.159.0
-    store: vlogs-audit       # the store the rules query
-    alertmanagerUrl: http://rancher-monitoring-alertmanager.cattle-monitoring-system.svc:9093
-    builtinRules: true       # failed SSH logins, root SSH login, Secret/RBAC changes by people
-    sshFailuresPer5m: 10
-    rules: []                # extra vmalert groups (type: vlogs)
-
-# ── Intake from other clusters and Harvester (logs and metrics) ──────────────
-# On production only. HTTPS with basic auth, insert paths only (nothing can be read back):
-#   https://<host>/<store>/insert/...   logs into each VictoriaLogs store
-#   https://<host>/vm/api/v1/write       Prometheus remote write into VictoriaMetrics
-# basicAuthSecret: htpasswd-format Secret in this namespace, key "users", one user per
-# sending cluster. Setup: docs/logging.md (logs), docs/harvester.md (metrics).
-ingest:
-  enabled: false
-  host: ""                   # e.g. ingest.greenllama.tech
-  basicAuthSecret: ingest-htpasswd
-  tlsSecretName: ""          # the cluster's wildcard certificate
-  metrics: true              # also accept remote write into VictoriaMetrics (Harvester)
-
-# ── Central logs: Vector collector (DaemonSet) ───────────────────────────────
-# On every cluster that sends logs. Needs hostPath mounts: the namespace must allow
-# privileged pods. Customer application logs are not collected.
-vector:
-  enabled: false
-  image: timberio/vector:0.64.0-debian   # debian: has journalctl for the journald source
-  namespaces: [kube-system, cattle-system, cattle-monitoring-system, cattle-fleet-system, longhorn-system, velero, traefik-system, external-secrets, vault-system, cert-manager, istio-system, glerp-monitoring]
-  auditLog:
-    enabled: true
-    path: /var/lib/rancher/rke2/server/logs/audit.log   # present on control-plane nodes only
-  journald:
-    enabled: true
-    identifiers: [sshd, sudo, su]
-  sink:
-    # Empty = this cluster's own stores (the cluster that runs victoriaLogs).
-    # Other clusters: https://<ingest host>/vlogs and https://<ingest host>/vlogs-audit
-    generalUrl: ""
-    auditUrl: ""
-    basicAuthSecret: ""      # Secret with keys username/password, for the ingest route (mounted as files)
-  bufferBytes: 536870912     # 512 MiB on-disk buffer per node while the store is unreachable
-  resources:
-    requests: {cpu: 20m, memory: 64Mi}
-    limits: {memory: 512Mi}
 
 # ── Links from alerts to GLerp ────────────────────────────────────────────────
 # Adds a "glerp_issue" annotation (a URL) to GLerp rules; Karma shows it as an action, which

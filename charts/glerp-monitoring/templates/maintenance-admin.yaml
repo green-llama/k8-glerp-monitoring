@@ -1,22 +1,31 @@
 {{- if .Values.maintenanceAdmin.enabled }}
+{{- $ma := .Values.maintenanceAdmin }}
+{{- if or $ma.grafanaToken $ma.auth.password }}
+{{- fail "maintenanceAdmin.grafanaToken and maintenanceAdmin.auth.password are no longer used (3.0.0): the Grafana token is made by ESO and sign-in uses the Google sign-in. Remove them from values. docs/upgrade-3.0.0.md" }}
+{{- end }}
+{{- if not (has $ma.auth.mode (list "header" "basic")) }}
+{{- fail "maintenanceAdmin.auth.mode must be header or basic" }}
+{{- end }}
+{{- $name := printf "%s-maintenance-admin" .Release.Name }}
+{{- $grafanaSecret := printf "%s-grafana" $name }}
 {{- /*
-Maintenance Window Admin — browser-based form for defining maintenance windows.
-Creates: glerp_maintenance_window metric in VictoriaMetrics, Grafana annotation,
-and AlertManager silence — all in one form submission.
-
-One-time setup (ops team):
-  1. Create a Grafana service account token (Editor role) and set maintenanceAdmin.grafanaToken
-  2. Set maintenanceAdmin.hostname and maintenanceAdmin.auth.password
-  3. helm upgrade ... --set maintenanceAdmin.enabled=true ...
-
-Day-to-day (Grafana-UI-only admin): browse to the configured hostname.
+Maintenance Window Admin: a form that writes the glerp_maintenance_window metric to
+VictoriaMetrics, a Grafana annotation, and an Alertmanager silence, in one submission.
+Nothing to set by hand:
+  - Sign-in (auth.mode header): the user google-mfa signed in, from its header. A
+    NetworkPolicy lets only Traefik reach the pod, so nothing else can send the header.
+    auth.mode basic: user name + a password ESO generates into Vault.
+  - Grafana token: ESO's Grafana generator makes the service account and token once, from
+    Grafana's admin login, in Rancher Monitoring's namespace; a Kubernetes-provider store
+    copies only the token here.
+  - Silences go to the Alertmanager that delivers this cluster's alerts (production's, through
+    the intake route, on other clusters), limited to this cluster.
 */ -}}
 ---
-# Python server script mounted into the container
 apiVersion: v1
 kind: ConfigMap
 metadata:
-  name: {{ .Release.Name }}-maintenance-admin-script
+  name: {{ $name }}-script
   namespace: {{ .Values.namespace }}
   labels:
     {{- include "glerp-monitoring.labels" . | nindent 4 }}
@@ -24,24 +33,189 @@ data:
   server.py: |-
 {{ .Files.Get "files/maintenance-admin-server.py" | indent 4 }}
 ---
-# Credentials and Grafana token stored as a Secret
-apiVersion: v1
-kind: Secret
+# ── Grafana token: generated in Rancher Monitoring's namespace, beside Grafana's admin Secret
+apiVersion: generators.external-secrets.io/v1alpha1
+kind: Grafana
 metadata:
-  name: {{ .Release.Name }}-maintenance-admin-secret
+  name: {{ $grafanaSecret }}
+  namespace: {{ .Values.prometheusNamespace }}
+  labels:
+    {{- include "glerp-monitoring.labels" . | nindent 4 }}
+spec:
+  url: {{ $ma.grafanaUrl | quote }}
+  auth:
+    basic:
+      username: {{ $ma.grafanaAdmin.user | quote }}
+      password: {name: {{ $ma.grafanaAdmin.secret }}, key: {{ $ma.grafanaAdmin.passwordKey }}}
+  serviceAccount:
+    name: glerp-maintenance-admin
+    role: Editor
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: {{ $grafanaSecret }}
+  namespace: {{ .Values.prometheusNamespace }}
+  labels:
+    {{- include "glerp-monitoring.labels" . | nindent 4 }}
+spec:
+  # Made once. To make a new token: delete the Secret {{ $grafanaSecret }} in this namespace.
+  refreshPolicy: CreatedOnce
+  target:
+    name: {{ $grafanaSecret }}
+    creationPolicy: Owner
+  dataFrom:
+    - sourceRef:
+        generatorRef:
+          apiVersion: generators.external-secrets.io/v1alpha1
+          kind: Grafana
+          name: {{ $grafanaSecret }}
+---
+# ── Copy only the token to this namespace (Role limited to that one Secret)
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ $name }}-token-reader
   namespace: {{ .Values.namespace }}
   labels:
     {{- include "glerp-monitoring.labels" . | nindent 4 }}
-type: Opaque
-stringData:
-  ADMIN_USERNAME: {{ .Values.maintenanceAdmin.auth.username | quote }}
-  ADMIN_PASSWORD: {{ .Values.maintenanceAdmin.auth.password | quote }}
-  GRAFANA_TOKEN:  {{ .Values.maintenanceAdmin.grafanaToken  | quote }}
+automountServiceAccountToken: false
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ $name }}-token-reader
+  namespace: {{ .Values.prometheusNamespace }}
+  labels:
+    {{- include "glerp-monitoring.labels" . | nindent 4 }}
+rules:
+  - apiGroups: [""]
+    resources: [secrets]
+    resourceNames: [{{ $grafanaSecret }}]
+    verbs: [get]
+  # ESO's Kubernetes provider checks its own permissions when it validates the store.
+  - apiGroups: [authorization.k8s.io]
+    resources: [selfsubjectrulesreviews]
+    verbs: [create]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ $name }}-token-reader
+  namespace: {{ .Values.prometheusNamespace }}
+  labels:
+    {{- include "glerp-monitoring.labels" . | nindent 4 }}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: {{ $name }}-token-reader}
+subjects:
+  - {kind: ServiceAccount, name: {{ $name }}-token-reader, namespace: {{ .Values.namespace }}}
+---
+apiVersion: external-secrets.io/v1
+kind: SecretStore
+metadata:
+  name: {{ $name }}-token
+  namespace: {{ .Values.namespace }}
+  labels:
+    {{- include "glerp-monitoring.labels" . | nindent 4 }}
+spec:
+  provider:
+    kubernetes:
+      remoteNamespace: {{ .Values.prometheusNamespace }}
+      server:
+        url: https://kubernetes.default.svc
+        caProvider: {type: ConfigMap, name: kube-root-ca.crt, key: ca.crt}
+      auth:
+        serviceAccount: {name: {{ $name }}-token-reader}
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: {{ $grafanaSecret }}
+  namespace: {{ .Values.namespace }}
+  labels:
+    {{- include "glerp-monitoring.labels" . | nindent 4 }}
+spec:
+  refreshInterval: 1h
+  secretStoreRef: {kind: SecretStore, name: {{ $name }}-token}
+  target:
+    name: {{ $grafanaSecret }}
+    creationPolicy: Owner
+  data:
+    - secretKey: GRAFANA_TOKEN
+      remoteRef: {key: {{ $grafanaSecret }}, property: token}
+{{- if eq $ma.auth.mode "basic" }}
+---
+# ── Fallback sign-in: password generated into Vault once (<eso.path>/maintenance-admin)
+apiVersion: generators.external-secrets.io/v1alpha1
+kind: Password
+metadata:
+  name: {{ $name }}-gen
+  namespace: {{ .Values.namespace }}
+  labels:
+    {{- include "glerp-monitoring.labels" . | nindent 4 }}
+spec: {length: 24, digits: 6, symbols: 0, noUpper: false, allowRepeat: true}
+---
+apiVersion: external-secrets.io/v1alpha1
+kind: PushSecret
+metadata:
+  name: {{ $name }}-push
+  namespace: {{ .Values.namespace }}
+  labels:
+    {{- include "glerp-monitoring.labels" . | nindent 4 }}
+spec:
+  refreshInterval: 1h
+  updatePolicy: IfNotExists
+  deletionPolicy: None
+  secretStoreRefs:
+    - {kind: ClusterSecretStore, name: {{ .Values.eso.pushStore }}}
+  selector:
+    generatorRef: {apiVersion: generators.external-secrets.io/v1alpha1, kind: Password, name: {{ $name }}-gen}
+  data:
+    - match:
+        secretKey: password
+        remoteRef: {remoteKey: {{ .Values.eso.path }}/maintenance-admin, property: password}
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: {{ $name }}-login
+  namespace: {{ .Values.namespace }}
+  labels:
+    {{- include "glerp-monitoring.labels" . | nindent 4 }}
+spec:
+  refreshInterval: 1h
+  secretStoreRef: {kind: ClusterSecretStore, name: {{ .Values.eso.readStore }}}
+  target:
+    name: {{ $name }}-login
+    creationPolicy: Owner
+  data:
+    - secretKey: ADMIN_PASSWORD
+      remoteRef: {key: {{ printf "%s/data/%s/maintenance-admin" .Values.eso.mount .Values.eso.path }}, property: password}
+{{- end }}
+---
+# ── Only Traefik may reach the pod (the sign-in header must come from google-mfa)
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $name }}
+  namespace: {{ .Values.namespace }}
+  labels:
+    {{- include "glerp-monitoring.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: glerp-monitoring
+      app.kubernetes.io/component: maintenance-admin
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        {{- toYaml $ma.networkPolicy.from | nindent 8 }}
+      ports:
+        - {protocol: TCP, port: 8080}
 ---
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: {{ .Release.Name }}-maintenance-admin
+  name: {{ $name }}
   namespace: {{ .Values.namespace }}
   labels:
     {{- include "glerp-monitoring.labels" . | nindent 4 }}
@@ -59,11 +233,12 @@ spec:
         app.kubernetes.io/component: maintenance-admin
       annotations:
         checksum/script: {{ .Files.Get "files/maintenance-admin-server.py" | sha256sum }}
-        checksum/secret: {{ list .Values.maintenanceAdmin.auth.password .Values.maintenanceAdmin.grafanaToken | join ":" | sha256sum }}
     spec:
+      automountServiceAccountToken: false
       securityContext:
         runAsNonRoot: true
         runAsUser: 65534
+        seccompProfile: {type: RuntimeDefault}
       containers:
         - name: maintenance-admin
           image: python:3.12-slim
@@ -76,12 +251,29 @@ spec:
             - name: VM_URL
               value: "http://{{ .Release.Name }}-victoriametrics.{{ .Values.namespace }}.svc.cluster.local:8428"
             - name: GRAFANA_URL
-              value: {{ .Values.maintenanceAdmin.grafanaUrl | quote }}
+              value: {{ $ma.grafanaUrl | quote }}
+            - name: GRAFANA_TOKEN
+              valueFrom: {secretKeyRef: {name: {{ $grafanaSecret }}, key: GRAFANA_TOKEN}}
             - name: AM_URL
-              value: {{ .Values.maintenanceAdmin.alertmanagerUrl | quote }}
-          envFrom:
-            - secretRef:
-                name: {{ .Release.Name }}-maintenance-admin-secret
+              value: {{ $ma.alertmanagerUrl | quote }}
+            {{- with $ma.alertmanagerAuthSecret }}
+            - name: AM_USERNAME
+              valueFrom: {secretKeyRef: {name: {{ . }}, key: username}}
+            - name: AM_PASSWORD
+              valueFrom: {secretKeyRef: {name: {{ . }}, key: password}}
+            {{- end }}
+            - name: CLUSTER
+              value: {{ required "cluster.name is required" .Values.cluster.name | quote }}
+            - name: AUTH_MODE
+              value: {{ $ma.auth.mode | quote }}
+            - name: AUTH_HEADER
+              value: {{ $ma.auth.header | quote }}
+            {{- if eq $ma.auth.mode "basic" }}
+            - name: ADMIN_USERNAME
+              value: {{ $ma.auth.username | quote }}
+            - name: ADMIN_PASSWORD
+              valueFrom: {secretKeyRef: {name: {{ $name }}-login, key: ADMIN_PASSWORD}}
+            {{- end }}
           volumeMounts:
             - name: script
               mountPath: /app
@@ -98,15 +290,18 @@ spec:
             limits:
               cpu: 100m
               memory: 64Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
       volumes:
         - name: script
           configMap:
-            name: {{ .Release.Name }}-maintenance-admin-script
+            name: {{ $name }}-script
 ---
 apiVersion: v1
 kind: Service
 metadata:
-  name: {{ .Release.Name }}-maintenance-admin
+  name: {{ $name }}
   namespace: {{ .Values.namespace }}
   labels:
     {{- include "glerp-monitoring.labels" . | nindent 4 }}

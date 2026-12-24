@@ -1,25 +1,23 @@
 {{- if .Values.karma.enabled }}
 {{- $name := printf "%s-karma" .Release.Name }}
-{{- if not .Values.karma.existingConfigSecret }}
 apiVersion: v1
 kind: ConfigMap
 metadata:
   name: {{ $name }}
   namespace: {{ .Values.namespace }}
   labels:
-    {{- include "glerp-monitoring.labels" . | nindent 4 }}
+    {{- include "glerp-alerting-hub.labels" . | nindent 4 }}
 data:
   karma.yaml: |
-    {{- include "glerp-monitoring.karmaConfig" . | nindent 4 }}
+    {{- include "glerp-alerting-hub.karmaConfig" . | nindent 4 }}
 ---
-{{- end }}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: {{ $name }}
   namespace: {{ .Values.namespace }}
   labels:
-    {{- include "glerp-monitoring.labels" . | nindent 4 }}
+    {{- include "glerp-alerting-hub.labels" . | nindent 4 }}
     app.kubernetes.io/component: karma
 spec:
   replicas: 1
@@ -33,9 +31,7 @@ spec:
         app.kubernetes.io/name: karma
         app.kubernetes.io/instance: {{ .Release.Name }}
       annotations:
-        {{- if not .Values.karma.existingConfigSecret }}
-        checksum/config: {{ include "glerp-monitoring.karmaConfig" . | sha256sum }}
-        {{- end }}
+        checksum/config: {{ include "glerp-alerting-hub.karmaConfig" . | sha256sum }}
     spec:
       automountServiceAccountToken: false
       securityContext:
@@ -64,13 +60,8 @@ spec:
             - {name: config, mountPath: /etc/karma, readOnly: true}
       volumes:
         - name: config
-          {{- if .Values.karma.existingConfigSecret }}
-          secret:
-            secretName: {{ .Values.karma.existingConfigSecret }}
-          {{- else }}
           configMap:
             name: {{ $name }}
-          {{- end }}
 ---
 apiVersion: v1
 kind: Service
@@ -78,37 +69,37 @@ metadata:
   name: {{ $name }}
   namespace: {{ .Values.namespace }}
   labels:
-    {{- include "glerp-monitoring.labels" . | nindent 4 }}
+    {{- include "glerp-alerting-hub.labels" . | nindent 4 }}
 spec:
   selector:
     app.kubernetes.io/name: karma
     app.kubernetes.io/instance: {{ .Release.Name }}
   ports:
     - {name: http, port: 80, targetPort: http}
-{{- if .Values.karma.ingress.enabled }}
+{{- with .Values.karma.host }}
 ---
+# In Traefik's namespace, beside the wildcard certificate, behind the sign-in middleware.
 apiVersion: traefik.io/v1alpha1
 kind: IngressRoute
 metadata:
   name: {{ $name }}
-  namespace: {{ .Values.namespace }}
+  namespace: {{ $.Values.routes.namespace }}
   labels:
-    {{- include "glerp-monitoring.labels" . | nindent 4 }}
+    {{- include "glerp-alerting-hub.labels" $ | nindent 4 }}
 spec:
-  entryPoints: [{{ .Values.ingressEntrypoint }}]
+  entryPoints: [{{ $.Values.routes.entryPoint }}]
   routes:
-    - match: Host(`{{ required "karma.ingress.host is required when karma.ingress.enabled" .Values.karma.ingress.host }}`)
+    - match: Host(`{{ . }}`)
       kind: Rule
-      {{- with .Values.karma.ingress.middlewares }}
+      {{- with $.Values.karma.middlewares }}
       middlewares:
         {{- toYaml . | nindent 8 }}
       {{- end }}
       services:
         - name: {{ $name }}
+          namespace: {{ $.Values.namespace }}
           port: 80
   tls:
-    {{- with .Values.karma.ingress.tlsSecretName }}
-    secretName: {{ . }}
-    {{- end }}
+    secretName: {{ $.Values.routes.tlsSecretName }}
 {{- end }}
 {{- end }}

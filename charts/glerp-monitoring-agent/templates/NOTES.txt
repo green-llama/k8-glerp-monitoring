@@ -1,0 +1,141 @@
+glerp-monitoring-agent {{ .Chart.Version }} on cluster {{ .Values.cluster.name }}.
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+REQUIRED on SELinux-enforcing nodes — node filesystem metrics (one-time, per node)
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+On SELinux-enforcing nodes (typical for production), the Rancher Monitoring
+node-exporter cannot read /host/proc/1/mountinfo, so node_filesystem_* metrics
+(and the Capacity Planning "Node Filesystem" plane) are missing for that node.
+The denial (container_t -> init_t dir search) is suppressed by a dontaudit rule,
+so node-exporter logs only show "permission denied".
+
+Install this minimal SELinux module on EVERY node (it stays enforcing; do NOT use
+permissive mode or relabel /proc). The compiled .pp is portable across identical
+nodes — build once, then `semodule -i` the .pp on the rest.
+
+  cat > /tmp/node_exporter_proc.te <<'POLICY'
+  module node_exporter_proc 1.0;
+  require {
+      type container_t; type init_t;
+      class dir { search read open getattr };
+      class file { read open getattr };
+      class lnk_file { read getattr };
+  }
+  allow container_t init_t:dir { search read open getattr };
+  allow container_t init_t:file { read open getattr };
+  allow container_t init_t:lnk_file { read getattr };
+  POLICY
+
+  cd /tmp
+  checkmodule -M -m -o node_exporter_proc.mod node_exporter_proc.te
+  semodule_package -o node_exporter_proc.pp -m node_exporter_proc.mod
+  sudo semodule -i node_exporter_proc.pp
+
+Then restart node-exporter so every pod re-runs the collector:
+
+  kubectl rollout restart daemonset/rancher-monitoring-prometheus-node-exporter \
+    -n cattle-monitoring-system --request-timeout=5s
+
+Verify: each node should report node_filesystem_size_bytes in Prometheus/Grafana.
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+OPTIONAL — Enable DirectPV physical drive capacity metrics (one-time)
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+The node-server pods are found by their "metrics" port; there is no pod selector to set.
+
+Step 1 — Grant kube-state-metrics access to DirectPVDrive CRDs
+  (paste this block exactly as-is — EOF must be at the start of the line):
+
+kubectl apply -f - <<'EOF'
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: kube-state-metrics-directpv
+rules:
+  - apiGroups: ["directpv.min.io"]
+    resources: ["directpvdrives"]
+    verbs: ["get", "list", "watch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: kube-state-metrics-directpv
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: kube-state-metrics-directpv
+subjects:
+  - kind: ServiceAccount
+    name: rancher-monitoring-kube-state-metrics
+    namespace: cattle-monitoring-system
+EOF
+
+Step 2 — Add customResourceState to rancher-monitoring via Rancher UI
+  (Apps → rancher-monitoring → Edit YAML, under kube-state-metrics):
+
+  kube-state-metrics:
+    customResourceState:
+      enabled: true
+      config:
+        spec:
+          resources:
+            - groupVersionKind:
+                group: directpv.min.io
+                version: v1beta1
+                kind: DirectPVDrive
+              metrics:
+                - name: directpv_drive_total_capacity_bytes
+                  each:
+                    type: Gauge
+                    gauge:
+                      path: [status, totalCapacity]
+                  labelsFromPath:
+                    node: [metadata, labels, "directpv.min.io/node"]
+                    drive: [metadata, labels, "directpv.min.io/drive-name"]
+                - name: directpv_drive_allocated_capacity_bytes
+                  each:
+                    type: Gauge
+                    gauge:
+                      path: [status, allocatedCapacity]
+                  labelsFromPath:
+                    node: [metadata, labels, "directpv.min.io/node"]
+                    drive: [metadata, labels, "directpv.min.io/drive-name"]
+                - name: directpv_drive_free_capacity_bytes
+                  each:
+                    type: Gauge
+                    gauge:
+                      path: [status, freeCapacity]
+                  labelsFromPath:
+                    node: [metadata, labels, "directpv.min.io/node"]
+                    drive: [metadata, labels, "directpv.min.io/drive-name"]
+
+Step 3 — Restart kube-state-metrics after the rancher-monitoring upgrade:
+
+  kubectl rollout restart deployment/rancher-monitoring-kube-state-metrics \
+    -n cattle-monitoring-system --request-timeout=5s
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+Alert forwarding (clusters other than production)
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+{{- if .Values.forwarding.enabled }}
+In Rancher UI → Apps → rancher-monitoring → Edit YAML (once):
+
+  prometheus:
+    prometheusSpec:
+      externalLabels:
+        cluster: {{ .Values.cluster.name }}
+      secrets: [{{ .Values.ingestClient.secretName }}]
+      additionalAlertManagerConfigs:
+        name: {{ .Values.forwarding.secretName }}
+        key: alertmanagers.yaml
+{{- if not .Values.ingestClient.eso.enabled }}
+
+The intake password Secret is made by hand (no Vault on this cluster), in
+{{ .Values.prometheusNamespace }}{{ if .Values.vector.enabled }} and {{ .Values.namespace }}{{ end }}: README, "Senders".
+{{- end }}
+{{- else }}
+Off. On production nothing is needed: its Prometheus already uses the central Alertmanager.
+{{- end }}

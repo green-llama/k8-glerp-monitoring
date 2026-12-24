@@ -1,0 +1,41 @@
+{{- if and .Values.ingest.enabled .Values.eso.enabled }}
+{{- /*
+One generated password per sending cluster, kept in Vault at <path>/ingest-<sender>
+(property password). The htpasswd Secret for the intake route is built from them. Each
+sender gets its password once by hand: dev into dev's Vault, management and Harvester as a
+Secret (README, "Senders").
+*/}}
+{{- range $s := .Values.ingest.senders }}
+---
+{{ include "glerp-alerting-hub.generatedSecret" (dict "ctx" $ "name" (printf "ingest-%s" $s) "property" "password" "length" 32 "digits" 8) }}
+{{- end }}
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: {{ .Release.Name }}-ingest-htpasswd
+  namespace: {{ .Values.namespace }}
+  labels:
+    {{- include "glerp-alerting-hub.labels" . | nindent 4 }}
+spec:
+  refreshInterval: {{ .Values.eso.refreshInterval }}
+  secretStoreRef: {kind: ClusterSecretStore, name: {{ .Values.eso.readStore }}}
+  target:
+    name: {{ .Release.Name }}-ingest-htpasswd
+    creationPolicy: Owner
+    template:
+      engineVersion: v2
+      data:
+        # Traefik basicAuth: one "user:bcrypt-hash" line per sender.
+        users: |
+          {{- range $s := .Values.ingest.senders }}
+          {{ printf "{{ htpasswd %q (index . %q) \"bcrypt\" }}" $s $s }}
+          {{- end }}
+  data:
+    {{- range $s := .Values.ingest.senders }}
+    - secretKey: {{ $s }}
+      remoteRef:
+        key: {{ include "glerp-alerting-hub.vaultKey" (dict "ctx" $ "name" (printf "ingest-%s" $s)) }}
+        property: password
+    {{- end }}
+{{- end }}

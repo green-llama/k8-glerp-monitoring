@@ -1,0 +1,31 @@
+{{- if and .Values.snmpExporter.enabled .Values.eso.enabled }}
+{{- /*
+The iDRAC SNMPv3 user name and password, generated into Vault once. Set them on each iDRAC
+(read them from Vault; docs/idrac-snmp.md). iDRAC SNMPv3 uses the account password for both
+authentication (SHA) and privacy (AES). iDRAC user names: up to 16 characters.
+*/}}
+{{ include "glerp-alerting-hub.generatedSecret" (dict "ctx" . "name" "idrac-snmp-username" "property" "username" "length" 12 "digits" 0 "noUpper" true) }}
+---
+{{ include "glerp-alerting-hub.generatedSecret" (dict "ctx" . "name" "idrac-snmp-password" "property" "password" "length" 20 "digits" 6) }}
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: {{ .Values.snmpExporter.credentialsSecret }}
+  namespace: {{ .Values.namespace }}
+  labels:
+    {{- include "glerp-alerting-hub.labels" . | nindent 4 }}
+spec:
+  refreshInterval: {{ .Values.eso.refreshInterval }}
+  secretStoreRef: {kind: ClusterSecretStore, name: {{ .Values.eso.readStore }}}
+  target:
+    name: {{ .Values.snmpExporter.credentialsSecret }}
+    creationPolicy: Owner
+  data:
+    - secretKey: SNMP_USERNAME
+      remoteRef: {key: {{ include "glerp-alerting-hub.vaultKey" (dict "ctx" . "name" "idrac-snmp-username") }}, property: username}
+    - secretKey: SNMP_AUTH_PASSWORD
+      remoteRef: {key: {{ include "glerp-alerting-hub.vaultKey" (dict "ctx" . "name" "idrac-snmp-password") }}, property: password}
+    - secretKey: SNMP_PRIV_PASSWORD
+      remoteRef: {key: {{ include "glerp-alerting-hub.vaultKey" (dict "ctx" . "name" "idrac-snmp-password") }}, property: password}
+{{- end }}

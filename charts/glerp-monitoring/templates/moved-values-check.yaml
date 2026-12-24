@@ -1,0 +1,15 @@
+{{- /*
+3.0.0 moved alert rules and alert delivery to glerp-monitoring-agent and glerp-alerting-hub.
+Settings for them left in this release's values would be ignored without a word, so stop
+instead and name them. docs/upgrade-3.0.0.md
+*/}}
+{{- $moved := list }}
+{{- range $k := list "alertmanager" "emailDigest" "healthchecks" "harvester" "karma" "snmpExporter" "victoriaLogs" "ingest" "vector" "longhorn" "directpv" }}
+{{- if hasKey $.Values $k }}{{ $moved = append $moved $k }}{{ end }}
+{{- end }}
+{{- range $k := list "longhornNodeWarningPct" "longhornNodeCriticalPct" "longhornVolumeDegradedFor" "directpvDriveWarningPct" "nodeFilesystemWarningPct" "nodeFilesystemCriticalPct" }}
+{{- if hasKey $.Values.alerts $k }}{{ $moved = append $moved (printf "alerts.%s" $k) }}{{ end }}
+{{- end }}
+{{- with $moved }}
+{{- fail (printf "glerp-monitoring 3.0.0: these settings moved to glerp-monitoring-agent (every cluster) or glerp-alerting-hub (production): %s. Remove them from this release's values and set them in those charts. docs/upgrade-3.0.0.md" (join ", " .)) }}
+{{- end }}
