@@ -21,6 +21,7 @@ spec:
             severity: critical
             page: telegram   # outage: also goes to the Telegram group
             alert_type: application
+            cluster: {{ $.Values.cluster.name | quote }}
             namespace: {{ .Values.namespace }}
           annotations:
             {{- include "glerp-monitoring.issueLink" $ }}
@@ -43,6 +44,7 @@ spec:
           labels:
             severity: warning
             alert_type: application_degraded
+            cluster: {{ $.Values.cluster.name | quote }}
             namespace: {{ .Values.namespace }}
           annotations:
             {{- include "glerp-monitoring.issueLink" $ }}
@@ -63,6 +65,7 @@ spec:
           labels:
             severity: warning
             alert_type: isp_suspected
+            cluster: {{ $.Values.cluster.name | quote }}
             namespace: {{ .Values.namespace }}
           annotations:
             {{- include "glerp-monitoring.issueLink" $ }}
@@ -80,6 +83,7 @@ spec:
           labels:
             severity: warning
             alert_type: tls
+            cluster: {{ $.Values.cluster.name | quote }}
             namespace: {{ .Values.namespace }}
           annotations:
             {{- include "glerp-monitoring.issueLink" $ }}

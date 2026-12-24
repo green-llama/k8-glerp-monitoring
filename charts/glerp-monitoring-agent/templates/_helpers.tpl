@@ -118,7 +118,7 @@ It adds its own newline and indentation, so when it is off it leaves no blank li
 
 {{- define "glerp-monitoring-agent.issueLinkText" -}}
 {{- with .Values.glerpIssue.baseUrl -}}
-glerp_issue: '{{ trimSuffix "/" . }}/app/issue/new?issue_type={{ urlquery $.Values.glerpIssue.issueType }}&subject={{ "{{" }} printf "[{{ $.Values.cluster.name }}] %s %s" $labels.alertname (or $labels.site $labels.schedule $labels.node $labels.instance "") | urlquery {{ "}}" }}'
+glerp_issue: '{{ trimSuffix "/" . }}/app/issue/new?issue_type={{ urlquery $.Values.glerpIssue.issueType }}&subject={{ "{{" }} printf "[%s] %s %s" $labels.cluster $labels.alertname (or $labels.site $labels.schedule $labels.node $labels.host $labels.instance "") | urlquery {{ "}}" }}'
 {{- end -}}
 {{- end }}
 

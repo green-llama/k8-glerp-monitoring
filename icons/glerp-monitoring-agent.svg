@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <!-- Background: GLerp dark forest green, rounded square -->
+  <rect width="512" height="512" rx="72" fill="#00534c"/>
+
+  <!-- Cluster node -->
+  <rect x="140" y="250" width="180" height="116" rx="20"
+        fill="rgba(255,255,255,0.08)" stroke="white" stroke-width="18"
+        stroke-linejoin="round"/>
+  <line x1="176" y1="308" x2="250" y2="308"
+        stroke="white" stroke-width="14" stroke-linecap="round" opacity="0.6"/>
+
+  <!-- Mast and signal arcs: the node sends its alerts and logs on -->
+  <line x1="230" y1="250" x2="230" y2="168"
+        stroke="white" stroke-width="18" stroke-linecap="round"/>
+  <path d="M195.5,121.1 A45,45 0 0 1 264.5,121.1"
+        fill="none" stroke="white" stroke-width="16" stroke-linecap="round"/>
+  <path d="M164.9,95.4 A85,85 0 0 1 295.1,95.4"
+        fill="none" stroke="white" stroke-width="16" stroke-linecap="round" opacity="0.6"/>
+
+  <!-- Signal source and status light in GLerp teal -->
+  <circle cx="230" cy="150" r="17" fill="#27b093"/>
+  <circle cx="284" cy="308" r="13" fill="#27b093"/>
+
+  <!-- GL badge: brand identity, always bottom-right -->
+  <circle cx="414" cy="414" r="54" fill="white"/>
+  <text x="414" y="430" text-anchor="middle"
+        font-family="Inter, 'Inter Display', Arial, sans-serif"
+        font-weight="700" font-size="34" fill="#00534c">GL</text>
+</svg>

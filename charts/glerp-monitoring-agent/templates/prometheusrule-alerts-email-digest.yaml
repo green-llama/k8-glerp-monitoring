@@ -22,7 +22,7 @@ spec:
               and on (snapshot) kube_customresource_etcd_snapshot_ready{snapshot=~"s3-.+"} == 1
             ) > {{ mul .Values.emailDigest.etcdMaxAgeHours 3600 }}
           for: 15m
-          labels: {severity: warning, alert_type: emaildigest}
+          labels: {severity: warning, alert_type: emaildigest, cluster: {{ $.Values.cluster.name | quote }}}
           annotations:
             {{- include "glerp-monitoring-agent.issueLink" $ }}
             summary: "No recent off-site etcd snapshot"
@@ -41,7 +41,7 @@ spec:
             + sum by (schedule) (increase(velero_backup_partial_failure_total[{{ $lookback }}h]))
             >= 1
           for: 5m
-          labels: {severity: warning, alert_type: emaildigest}
+          labels: {severity: warning, alert_type: emaildigest, cluster: {{ $.Values.cluster.name | quote }}}
           annotations:
             {{- include "glerp-monitoring-agent.issueLink" $ }}
             summary: "Backup failed or incomplete: {{ `{{ if $labels.schedule }}{{ $labels.schedule }}{{ else }}manual backup{{ end }}` }}"
@@ -51,7 +51,7 @@ spec:
             (time() - max by (schedule) (velero_backup_last_successful_timestamp{schedule!=""}) > {{ $backupAge }})
             and on (schedule) kube_customresource_velero_schedule_created_timestamp
           for: 15m
-          labels: {severity: warning, alert_type: emaildigest}
+          labels: {severity: warning, alert_type: emaildigest, cluster: {{ $.Values.cluster.name | quote }}}
           annotations:
             {{- include "glerp-monitoring-agent.issueLink" $ }}
             summary: "No recent good backup: {{ `{{ $labels.schedule }}` }}"
@@ -62,7 +62,7 @@ spec:
             unless on (schedule) velero_backup_last_successful_timestamp
             and on () up{job="velero"} == 1
           for: 1h
-          labels: {severity: warning, alert_type: emaildigest}
+          labels: {severity: warning, alert_type: emaildigest, cluster: {{ $.Values.cluster.name | quote }}}
           annotations:
             {{- include "glerp-monitoring-agent.issueLink" $ }}
             summary: "No good backup on record: {{ `{{ $labels.schedule }}` }}"
@@ -72,7 +72,7 @@ spec:
         - alert: RancherBackupMissed
           expr: time() - kube_customresource_rancher_backup_last_snapshot_timestamp{type="Recurring"} > {{ $backupAge }}
           for: 15m
-          labels: {severity: warning, alert_type: emaildigest}
+          labels: {severity: warning, alert_type: emaildigest, cluster: {{ $.Values.cluster.name | quote }}}
           annotations:
             {{- include "glerp-monitoring-agent.issueLink" $ }}
             summary: "No recent good Rancher backup: {{ `{{ $labels.backup }}` }}"
@@ -90,7 +90,7 @@ spec:
             or absent(kube_customresource_rancher_backup_last_snapshot_timestamp{type="Recurring"})
             {{- end }}
           for: 1h
-          labels: {severity: warning, alert_type: emaildigest}
+          labels: {severity: warning, alert_type: emaildigest, cluster: {{ $.Values.cluster.name | quote }}}
           annotations:
             {{- include "glerp-monitoring-agent.issueLink" $ }}
             summary: "Backups can't be checked"
@@ -102,7 +102,7 @@ spec:
             kube_job_status_active > 0
             and on (namespace, job_name) time() - kube_job_status_start_time > 6 * 3600
           for: 15m
-          labels: {severity: warning, alert_type: emaildigest}
+          labels: {severity: warning, alert_type: emaildigest, cluster: {{ $.Values.cluster.name | quote }}}
           annotations:
             {{- include "glerp-monitoring-agent.issueLink" $ }}
             summary: "Job stuck: {{ `{{ $labels.namespace }}/{{ $labels.job_name }}` }}"
@@ -114,7 +114,7 @@ spec:
             kube_job_failed{condition="true", job_name!~"scan-vulnerabilityreport-.*"} == 1
             and on (namespace, job_name) time() - kube_job_status_start_time < {{ add (mul (int $times.maxGapDays) 24) 2 }} * 3600
           for: 5m
-          labels: {severity: warning, alert_type: emaildigest}
+          labels: {severity: warning, alert_type: emaildigest, cluster: {{ $.Values.cluster.name | quote }}}
           annotations:
             {{- include "glerp-monitoring-agent.issueLink" $ }}
             summary: "Job failed: {{ `{{ $labels.namespace }}/{{ $labels.job_name }}` }}"
@@ -125,7 +125,7 @@ spec:
             and on (namespace, cronjob) kube_cronjob_spec_suspend == 0
             and on (namespace, cronjob) kube_cronjob_status_active == 0
           for: 15m
-          labels: {severity: warning, alert_type: emaildigest}
+          labels: {severity: warning, alert_type: emaildigest, cluster: {{ $.Values.cluster.name | quote }}}
           annotations:
             {{- include "glerp-monitoring-agent.issueLink" $ }}
             summary: "Scheduled job did not start: {{ `{{ $labels.namespace }}/{{ $labels.cronjob }}` }}"
@@ -133,7 +133,7 @@ spec:
         - alert: PodStuckStarting
           expr: kube_pod_container_status_waiting_reason{reason="ContainerCreating"} == 1
           for: 2h
-          labels: {severity: warning, alert_type: emaildigest}
+          labels: {severity: warning, alert_type: emaildigest, cluster: {{ $.Values.cluster.name | quote }}}
           annotations:
             {{- include "glerp-monitoring-agent.issueLink" $ }}
             summary: "Pod can't start: {{ `{{ $labels.namespace }}/{{ $labels.pod }}` }}"
@@ -144,7 +144,7 @@ spec:
               100 * kubelet_volume_stats_used_bytes / kubelet_volume_stats_capacity_bytes
             ) > {{ .Values.emailDigest.volumeFullPct }}
           for: 1h
-          labels: {severity: warning, alert_type: emaildigest}
+          labels: {severity: warning, alert_type: emaildigest, cluster: {{ $.Values.cluster.name | quote }}}
           annotations:
             {{- include "glerp-monitoring-agent.issueLink" $ }}
             summary: "Volume nearly full: {{ `{{ $labels.namespace }}/{{ $labels.persistentvolumeclaim }}` }}"
@@ -154,7 +154,7 @@ spec:
         - alert: AlertingWorks
           expr: vector(1)
           # No severity: "info" would set off Rancher's built-in InfoInhibitor alert, which copies these labels.
-          labels: {alert_type: heartbeat}
+          labels: {alert_type: heartbeat, cluster: {{ $.Values.cluster.name | quote }}}
           annotations:
             {{- include "glerp-monitoring-agent.issueLink" $ }}
             summary: "Alerting from this cluster works"

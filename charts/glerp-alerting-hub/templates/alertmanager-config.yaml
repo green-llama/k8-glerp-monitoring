@@ -31,7 +31,7 @@ spec:
     matchers:
       - {name: alert_type, matchType: "=~", value: ".+"}
       - {name: alert_type, matchType: "!=", value: healthcheck_ping}
-    groupBy: [alertname, site, namespace, node, cluster]
+    groupBy: [alertname, site, namespace, node, host, cluster]
     groupWait: 30s
     groupInterval: 5m
     repeatInterval: 4h
@@ -163,7 +163,7 @@ spec:
           # Short on purpose: alert, site, cluster, time and a console link. Descriptions
           # (error text, namespaces) stay in email and Karma, behind the sign-in.
           message: |-
-            {{ "{{" }}- if eq .Status "firing" -{{ "}}" }}🔴 DOWN{{ "{{" }}- else -{{ "}}" }}✅ UP{{ "{{" }}- end {{ "}}" }} <b>{{ "{{" }} .GroupLabels.alertname {{ "}}" }}</b>{{ "{{" }} if .GroupLabels.site {{ "}}" }} — {{ "{{" }} .GroupLabels.site {{ "}}" }}{{ "{{" }} end {{ "}}" }}{{ "{{" }} if .GroupLabels.node {{ "}}" }} — {{ "{{" }} .GroupLabels.node {{ "}}" }}{{ "{{" }} end {{ "}}" }}
+            {{ "{{" }}- if eq .Status "firing" -{{ "}}" }}🔴 DOWN{{ "{{" }}- else -{{ "}}" }}✅ UP{{ "{{" }}- end {{ "}}" }} <b>{{ "{{" }} .GroupLabels.alertname {{ "}}" }}</b>{{ "{{" }} if .GroupLabels.site {{ "}}" }} — {{ "{{" }} .GroupLabels.site {{ "}}" }}{{ "{{" }} end {{ "}}" }}{{ "{{" }} if .GroupLabels.node {{ "}}" }} — {{ "{{" }} .GroupLabels.node {{ "}}" }}{{ "{{" }} end {{ "}}" }}{{ "{{" }} if .GroupLabels.host {{ "}}" }} — {{ "{{" }} .GroupLabels.host {{ "}}" }}{{ "{{" }} end {{ "}}" }}
             Cluster: {{ "{{" }} .GroupLabels.cluster {{ "}}" }} · since {{ "{{" }} (index .Alerts 0).StartsAt.UTC.Format "15:04" {{ "}}" }} UTC
             {{- with .Values.karma.publicUrl }}
             <a href="{{ . }}">Open in Karma</a>

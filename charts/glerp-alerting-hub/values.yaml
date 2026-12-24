@@ -141,7 +141,7 @@ victoriaLogs:
     alertmanagerUrl: http://rancher-monitoring-alertmanager.cattle-monitoring-system.svc:9093
     builtinRules: true       # failed SSH logins, root SSH login, Secret/RBAC changes by people
     sshFailuresPer5m: 10
-    rules: []
+    rules: []                # extra vmalert groups (type: vlogs); group by cluster so alerts carry it
 
 # ── Server hardware: iDRAC over SNMPv3 ───────────────────────────────────────
 # The SNMPv3 user and password are generated into Vault; set them on each iDRAC once

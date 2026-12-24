@@ -20,14 +20,14 @@ tests:
       - eval_time: 12h
         alertname: VeleroBackupFailed
         exp_alerts:
-          - exp_labels: {severity: warning, alert_type: emaildigest, schedule: ciclo-daily}
+          - exp_labels: {severity: warning, alert_type: emaildigest, cluster: gl-dev2, schedule: ciclo-daily}
             exp_annotations:
               summary: "Backup failed or incomplete: ciclo-daily"
               description: "1 backup(s) in the last 25 hours ended Failed or PartiallyFailed. Check: kubectl -n velero get backups.velero.io, then velero backup describe NAME --details"
       - eval_time: 25h           # still open at the same time next day (next digest)
         alertname: VeleroBackupFailed
         exp_alerts:
-          - exp_labels: {severity: warning, alert_type: emaildigest, schedule: ciclo-daily}
+          - exp_labels: {severity: warning, alert_type: emaildigest, cluster: gl-dev2, schedule: ciclo-daily}
             exp_annotations:
               summary: "Backup failed or incomplete: ciclo-daily"
               description: "1 backup(s) in the last 25 hours ended Failed or PartiallyFailed. Check: kubectl -n velero get backups.velero.io, then velero backup describe NAME --details"
@@ -45,7 +45,7 @@ tests:
       - eval_time: 3h
         alertname: VeleroBackupFailed
         exp_alerts:
-          - exp_labels: {severity: warning, alert_type: emaildigest}   # empty schedule label = absent
+          - exp_labels: {severity: warning, alert_type: emaildigest, cluster: gl-dev2}   # empty schedule label = absent
             exp_annotations:
               summary: "Backup failed or incomplete: manual backup"
               description: "1 backup(s) in the last 25 hours ended Failed or PartiallyFailed. Check: kubectl -n velero get backups.velero.io, then velero backup describe NAME --details"

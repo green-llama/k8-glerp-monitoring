@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <!-- Background: GLerp dark forest green, rounded square -->
+  <rect width="512" height="512" rx="72" fill="#00534c"/>
+
+  <!-- Alert bell: the one place every cluster's alerts are routed from -->
+  <circle cx="230" cy="104" r="13" fill="white"/>
+  <path d="M150,300 C168,282 172,258 172,222 C172,160 196,122 230,122 C264,122 288,160 288,222 C288,258 292,282 310,300 Z"
+        fill="rgba(255,255,255,0.08)" stroke="white" stroke-width="18"
+        stroke-linecap="round" stroke-linejoin="round"/>
+  <line x1="128" y1="300" x2="332" y2="300"
+        stroke="white" stroke-width="18" stroke-linecap="round"/>
+
+  <!-- Clapper and notification dot in GLerp teal -->
+  <circle cx="230" cy="338" r="20" fill="#27b093"/>
+  <circle cx="304" cy="132" r="24" fill="#27b093"/>
+
+  <!-- GL badge: brand identity, always bottom-right -->
+  <circle cx="414" cy="414" r="54" fill="white"/>
+  <text x="414" y="430" text-anchor="middle"
+        font-family="Inter, 'Inter Display', Arial, sans-serif"
+        font-weight="700" font-size="34" fill="#00534c">GL</text>
+</svg>

@@ -19,16 +19,16 @@ data:
         interval: 5m
         rules:
           - alert: SSHLoginFailuresHigh
-            expr: '{log_source="auth"} ("Failed password" OR "Invalid user" OR "authentication failure") | stats by (host) count() as failures | filter failures:>={{ .Values.victoriaLogs.alerts.sshFailuresPer5m }}'
+            expr: '{log_source="auth"} ("Failed password" OR "Invalid user" OR "authentication failure") | stats by (cluster, host) count() as failures | filter failures:>={{ .Values.victoriaLogs.alerts.sshFailuresPer5m }}'
             labels: {severity: warning, alert_type: security}
             annotations:
-              summary: "Many failed SSH logins on {{ "{{" }} $labels.host {{ "}}" }}"
+              summary: "Many failed SSH logins on {{ "{{" }} $labels.host {{ "}}" }} ({{ "{{" }} $labels.cluster {{ "}}" }})"
               description: "{{ "{{" }} $value {{ "}}" }} failed SSH logins in 5 minutes. Someone is guessing passwords or a script uses an old one. Search: {log_source=\"auth\"} host:{{ "{{" }} $labels.host {{ "}}" }} \"Failed password\""
           - alert: SSHRootLogin
-            expr: '{log_source="auth"} "Accepted" "for root from" | stats by (host) count() as logins'
+            expr: '{log_source="auth"} "Accepted" "for root from" | stats by (cluster, host) count() as logins'
             labels: {severity: warning, alert_type: security}
             annotations:
-              summary: "Direct root SSH login on {{ "{{" }} $labels.host {{ "}}" }}"
+              summary: "Direct root SSH login on {{ "{{" }} $labels.host {{ "}}" }} ({{ "{{" }} $labels.cluster {{ "}}" }})"
               description: "{{ "{{" }} $value {{ "}}" }} SSH login(s) as root in 5 minutes. Admins should log in with their own account and use sudo."
       - name: logs.k8s-audit
         type: vlogs
@@ -80,7 +80,6 @@ spec:
             - -rule.defaultRuleType=vlogs
             - -datasource.url=http://{{ .Release.Name }}-{{ .Values.victoriaLogs.alerts.store }}.{{ .Values.namespace }}.svc:9428
             - -notifier.url={{ .Values.victoriaLogs.alerts.alertmanagerUrl }}
-            - -external.label=cluster={{ .Values.cluster.name }}
             - -httpListenAddr=:8880
           ports:
             - {name: http, containerPort: 8880}

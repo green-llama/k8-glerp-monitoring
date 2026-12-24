@@ -2,43 +2,27 @@
 apiVersion: v2
 name: glerp-monitoring
 description: >
-  Unified observability for GLerp RKE2 clusters. Covers uptime/SLA probing (Blackbox
-  Exporter), storage utilization (Longhorn, MinIO, DirectPV, node filesystems), and
-  security compliance (Trivy CVE scanning, kube-bench CIS, OWASP ZAP). Includes shared
-  VictoriaMetrics (90-day retention), unified AlertManager routing, and ten Grafana
-  dashboards. New sites auto-discovered by labeling their Kubernetes Service.
+  Uptime and SLA probing for GLerp sites (Blackbox Exporter), shared VictoriaMetrics (90-day
+  retention), the GLerp Grafana dashboards, customer storage alerts, security scanning (Trivy,
+  kube-bench, OWASP ZAP) and the Maintenance Window Admin. For dev and production. Alert rules
+  every cluster needs are in glerp-monitoring-agent; alert delivery, Karma and central logs
+  are in glerp-alerting-hub (production). New sites are found by labelling their Service.
 type: application
-version: 2.7.0-rc.1
-appVersion: "2.7.0-rc.1"
+version: 3.0.0-rc.1
+appVersion: "3.0.0-rc.1"
 annotations:
   artifacthub.io/prerelease: "true"
   artifacthub.io/changes: |
-    - kind: added
-      description: "Karma alert console over every Alertmanager (dev, production, management, Harvester), read through Rancher: acknowledge and defer are silences with a comment. Off by default (karma.*). docs/karma.md"
-    - kind: added
-      description: "healthchecks.io dead-man switch: an always-firing alert pings healthchecks.io, which alerts if the pings stop. Off by default (healthchecks.*)"
-    - kind: added
-      description: "Server hardware alerts from the iDRACs over SNMPv3 (snmp_exporter, Dell MIB). Off by default (snmpExporter.*). docs/idrac-snmp.md"
-    - kind: added
-      description: "Central logs: VictoriaLogs stores (90 days, and 1 year for audit and SSH), Vector collector, log-based alerts through vmalert, and one intake route for logs and Harvester metrics (ingest.*, insert paths only). All off by default. docs/logging.md, docs/harvester.md"
-    - kind: added
-      description: "Harvester: host-down, VM disk and host storage rules plus receivers, rendered for Harvester's own monitoring (harvester.enabled, render only). docs/harvester.md"
-    - kind: added
-      description: "New alerts: LonghornVolumeFaulted (critical), LonghornVolumeDegraded (warning, after alerts.longhornVolumeDegradedFor), LonghornDiskStorageHigh/Critical (per disk, on nodes with more than one Longhorn disk), NodeFilesystemMetricsMissing (node-exporter reports no disk metrics)"
-    - kind: added
-      description: "Optional link on every alert that opens a prefilled GLerp Issue (glerpIssue.baseUrl)"
-    - kind: added
-      description: "New dashboard GLerp Storage — Disks: actual use per Longhorn disk now and over 90 days, and allocated versus used per host, for this cluster and Harvester (recording rules glerp:longhorn_disk_*, glerp:longhorn_node_scheduled_bytes)"
     - kind: changed
-      description: "Telegram and Slack are for outages only: just rules labelled page: telegram (site down, internet down, Harvester host down, hardware critical). Other critical alerts go by email and Karma"
+      description: "Split into three charts. Storage, node disk, Longhorn, DirectPV, backup, healthchecks and Harvester rules, their monitors and Vector moved to glerp-monitoring-agent (every cluster). Alertmanager routes, Karma, central logs, the intake route and iDRAC alerts moved to glerp-alerting-hub (production). Customer storage alerts and quotas stay here. docs/upgrade-3.0.0.md"
     - kind: changed
-      description: "VictoriaMetrics defaults raised to 1 CPU and 1Gi memory (request 256Mi); Longhorn's internal client metrics are dropped at scrape (longhorn.serviceMonitor.dropMetrics); the documented remote-write list names exactly what the dashboards read, plus ALERTS"
+      description: "An upgrade that still sets moved values (alertmanager, karma, vector, longhorn, ...) stops and names them, instead of ignoring them"
     - kind: changed
-      description: "VeleroBackupFailed also counts PartiallyFailed and manual backups. A ZAP run that produces no report, or can't push its results, now fails instead of counting as a success"
+      description: "Maintenance Admin needs nothing set by hand: sign-in is the Google sign-in (X-Forwarded-User from google-mfa; a NetworkPolicy lets only Traefik reach the pod), and ESO's Grafana generator makes its Grafana token. maintenanceAdmin.grafanaToken and auth.password are removed; auth.mode basic is a fallback with a password ESO generates into Vault"
+    - kind: changed
+      description: "Maintenance windows record who scheduled them, and their silences are limited to this cluster and go to the Alertmanager that delivers its alerts (production's, through the intake route, on other clusters)"
     - kind: fixed
-      description: "DirectPV volume usage is scraped again: the PodMonitor finds pods by their metrics port, not a per-install label value (directpv.podSelectorKey/Value are ignored)"
-    - kind: fixed
-      description: "Node filesystem rules also ignore ramfs mounts"
+      description: "Deleting a maintenance window expires its Alertmanager silence again: the server called a path Alertmanager doesn't have (DELETE /api/v2/silences/<id>), so the silence ran to its end time"
 keywords:
   - monitoring
   - uptime
@@ -51,6 +35,7 @@ keywords:
   - trivy
   - kube-bench
   - owasp-zap
+  - maintenance
   - glerp
   - erpnext
 icon: https://raw.githubusercontent.com/green-llama/helm-charts/main/icons/glerp-monitoring.svg

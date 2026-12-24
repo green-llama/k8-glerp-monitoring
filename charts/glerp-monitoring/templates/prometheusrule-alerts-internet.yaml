@@ -18,6 +18,7 @@ spec:
             severity: critical
             page: telegram   # outage: also goes to the Telegram group
             alert_type: isp
+            cluster: {{ $.Values.cluster.name | quote }}
             namespace: {{ .Values.namespace }}
           annotations:
             {{- include "glerp-monitoring.issueLink" $ }}
@@ -36,6 +37,7 @@ spec:
           labels:
             severity: info
             alert_type: isp_partial
+            cluster: {{ $.Values.cluster.name | quote }}
             namespace: {{ .Values.namespace }}
           annotations:
             {{- include "glerp-monitoring.issueLink" $ }}
