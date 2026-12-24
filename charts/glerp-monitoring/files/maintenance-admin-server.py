@@ -337,8 +337,8 @@ def create_silence(site, start_iso, end_iso, description):
 
 
 def expire_silence(silence_id):
-    """Expire an AlertManager silence immediately."""
-    return alertmanager("DELETE", f"/api/v2/silences/{silence_id}")
+    """Expire an AlertManager silence immediately (API v2: DELETE /api/v2/silence/<id>)."""
+    return alertmanager("DELETE", f"/api/v2/silence/{silence_id}")
 
 
 def parse_local_dt(s, tz_offset_minutes=0):

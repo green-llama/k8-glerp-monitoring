@@ -39,6 +39,8 @@ annotations:
       description: "DirectPV volume usage is scraped again: the PodMonitor finds pods by their metrics port, not a per-install label value (directpv.podSelectorKey/Value are ignored)"
     - kind: fixed
       description: "Node filesystem rules also ignore ramfs mounts"
+    - kind: fixed
+      description: "Deleting a maintenance window in Maintenance Admin now expires its Alertmanager silence. The server called DELETE /api/v2/silences/<id>, which Alertmanager answers with 404, so the silence ran to its end time"
 keywords:
   - monitoring
   - uptime
