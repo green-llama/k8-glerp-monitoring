@@ -37,7 +37,7 @@ In Rancher UI → Apps → rancher-monitoring → Edit → paste into YAML:
         - url: http://{{ .Release.Name }}-victoriametrics.{{ .Values.namespace }}.svc:8428/api/v1/write
           writeRelabelConfigs:
             - sourceLabels: [__name__]
-              regex: "node_filesystem.*|node_uname_info|longhorn.*|minio.*|directpv.*|kube_customresource_directpv.*|kube_persistentvolume.*|kube_persistentvolumeclaim.*|kubelet_volume_stats.*|glerp:.*|probe_.*|glerp_maintenance.*|trivy_.*|kube_bench_.*|zap_.*"
+              regex: "probe_success|glerp:.*|glerp_maintenance_.*|ALERTS|node_filesystem_(avail|size)_bytes|node_uname_info|longhorn_node_storage_(capacity|usage)_bytes|longhorn_volume_(actual_size|capacity)_bytes|minio_cluster_(capacity_usable_total|usage_total)_bytes|directpv_stats_bytes_used|kubelet_volume_stats_(capacity|used)_bytes|kube_bench_total_.*|trivy_image_vulnerabilities|zap_alerts_total"
               action: keep
       additionalScrapeConfigsSecret:
         name: {{ .Release.Name }}-scrape-configs

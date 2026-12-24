@@ -36,7 +36,7 @@ Everything else in 2.7.0 is **off by default**: Karma, healthchecks.io, iDRAC SN
 | iDRAC hardware | SNMPv3 user + IP filter on each iDRAC; Secret `idrac-snmp-credentials` | docs/idrac-snmp.md |
 | Central logs | production: stores + vmalert; other clusters: ingest route, then Vector | docs/logging.md |
 | GLerp Issue link | Issue Type "Infrastructure Alert" on greenllama.tech; `glerpIssue.baseUrl` | README, Karma section |
-| Alert history | add `ALERTS` to each cluster's remoteWrite keep list (Rancher Monitoring values) | README, Installation |
+| Alert history and a narrower filter | replace each cluster's remoteWrite keep list (Rancher Monitoring values) with the README's. It forwards exactly what the dashboards read from VictoriaMetrics, plus `ALERTS`: about 1.8k series on dev instead of 122k | README, Installation |
 
 ## After upgrading
 

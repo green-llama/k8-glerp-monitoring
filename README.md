@@ -97,12 +97,19 @@ prometheus:
       - url: http://glerp-monitoring-victoriametrics.glerp-monitoring.svc:8428/api/v1/write
         writeRelabelConfigs:
           - sourceLabels: [__name__]
-            regex: "ALERTS|node_filesystem.*|node_uname_info|longhorn.*|minio.*|directpv.*|kube_customresource_directpv.*|kube_persistentvolume.*|kube_persistentvolumeclaim.*|kubelet_volume_stats.*|glerp:.*|probe_.*|glerp_maintenance.*|trivy_.*|kube_bench_.*|zap_.*"
+            regex: "probe_success|glerp:.*|glerp_maintenance_.*|ALERTS|node_filesystem_(avail|size)_bytes|node_uname_info|longhorn_node_storage_(capacity|usage)_bytes|longhorn_volume_(actual_size|capacity)_bytes|minio_cluster_(capacity_usable_total|usage_total)_bytes|directpv_stats_bytes_used|kubelet_volume_stats_(capacity|used)_bytes|kube_bench_total_.*|trivy_image_vulnerabilities|zap_alerts_total"
             action: keep
 ```
 
-The `remoteWrite` block forwards the metrics the dashboards and the daily digest need to VictoriaMetrics for 90-day retention.
-`ALERTS` (added in 2.7.0) keeps 90 days of alert history, for the alert noise review; Prometheus itself keeps only a few days.
+The `remoteWrite` block forwards to VictoriaMetrics, for 90-day retention, exactly the metrics that
+the dashboards read from it: uptime (`probe_success`, maintenance windows, `glerp:*` recording rules),
+disk and volume usage, and security trends. `ALERTS` keeps 90 days of alert history. Prometheus
+itself keeps everything, but only for a few days.
+
+The list names single metrics, not whole families. Before 2.7.0 it kept `longhorn.*`, which pulled in
+about 113k Longhorn client series that nothing used. **When you add a panel on the VictoriaMetrics
+datasource, add its metric here.** Otherwise the panel shows only data that has reached
+VictoriaMetrics since the filter last changed.
 Without it, SLA dashboards only show data for the last 8-10 days (Prometheus default retention).
 
 The chart also creates a `grafana_datasource: "1"` ConfigMap in `cattle-dashboards`. Rancher
