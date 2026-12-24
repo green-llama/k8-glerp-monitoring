@@ -69,6 +69,10 @@ echo "== M3 Longhorn, Velero, rancher-backup present?"
 kubectl get ns longhorn-system velero cattle-resources-system --request-timeout=10s
 echo "== M4 The green-llama chart repository in Rancher"
 kubectl get clusterrepos.catalog.cattle.io --request-timeout=10s -o custom-columns=NAME:.metadata.name,URL:.spec.url
+echo "== M5 node-exporter disk metrics: the two numbers must be equal"
+P=/api/v1/namespaces/cattle-monitoring-system/services/http:rancher-monitoring-prometheus:9090/proxy/api/v1/query
+kubectl get --raw "$P?query=sum(node_scrape_collector_success%7Bcollector%3D%22filesystem%22%7D)" --request-timeout=30s; echo
+kubectl get --raw "$P?query=count(node_scrape_collector_success%7Bcollector%3D%22filesystem%22%7D)" --request-timeout=30s; echo
 } 2>&1 | tee /tmp/mgmt-checks-3.0.txt
 ```
 
@@ -85,6 +89,7 @@ What the answers decide:
 - **Q9:** which 2.7.0 value blocks to move (upgrade-3.0.0.md has the map), and whether `cluster.name` is set: 3.0 requires it, and its value becomes production's `cluster` label in every chart.
 - **Q10:** Vector (step 10) needs privileged pods in its namespace.
 - **M1–M4:** where the agent goes on the management cluster and what it replaces.
+- **M5:** if the sum is lower than the count, node-exporter can't read disk metrics there (SELinux), and the disk alerts would stay silent. The `spc_t` setting (README, "Node disk metrics") is then its own change, before step 8.
 
 ## 1. Rehearsal on dev
 
