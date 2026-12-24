@@ -1,5 +1,7 @@
 # Upgrading to glerp-monitoring 2.7.0
 
+**Release candidate:** `2.7.0-rc.1` is a pre-release for the dev cluster only. Rancher lists it only with pre-release versions shown (user avatar, Preferences, Helm Charts: Include Prerelease Versions). The final `2.7.0` follows after the dev checks below pass; production and the other clusters wait for it.
+
 Each cluster's upgrade is a Change Management task (PROJ-0034), approved before the work. Order: **dev → production → Rancher management (rendered manifests, see docs/email-digest.md) → Harvester**.
 
 ## What changes on `helm upgrade` with your current values

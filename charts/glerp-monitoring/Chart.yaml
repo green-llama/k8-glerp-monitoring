@@ -8,40 +8,35 @@ description: >
   VictoriaMetrics (90-day retention), unified AlertManager routing, and nine Grafana
   dashboards. New sites auto-discovered by labeling their Kubernetes Service.
 type: application
-version: 2.7.0
-appVersion: "2.7.0"
+version: 2.7.0-rc.1
+appVersion: "2.7.0-rc.1"
 annotations:
+  artifacthub.io/prerelease: "true"
   artifacthub.io/changes: |
-    - kind: fixed
-      description: "Email digest: Velero installed by its Helm chart is now found (the PodMonitor looked for a label that chart doesn't set). The weekly check no longer sets off Rancher's InfoInhibitor alert. 'No good backup on record' stays quiet while Velero can't be read; 'Backups can't be checked' covers that"
-    - kind: changed
-      description: "Renamed the digest settings to emailDigest and replaced startTime/endTime with schedule, a cron setting in UTC (daily, weekdays, weekly, every few days). Failed jobs stay listed until the next email is due. An old digest block stops the upgrade with a message"
     - kind: added
-      description: "Optional daily digest email (digest.enabled, off by default): one email a day per cluster listing missed or failed backups, stuck or failed jobs, pods that can't start and volumes nearly full, plus a weekly 'alerting works' email. Never sent to Telegram or Slack. Needs extra rancher-monitoring settings first: see README 'Email digest'. With the digest off, nothing changes"
+      description: "Karma alert console over every Alertmanager (dev, production, management, Harvester), read through Rancher: acknowledge and defer are silences with a comment. Off by default (karma.*). docs/karma.md"
     - kind: added
-      description: "Docs: new README 'Security Scanning (Trivy)' section documenting the current scan scope (HIGH,CRITICAL, fixable-only, OS+Python, jars/node_modules/Medium-Low excluded, gunicorn-only per tenant, 7-day cadence) and a runbook for widening scope later — restoring MEDIUM/LOW severities or jar/Java coverage — each with its risk (3 MiB CRD limit silently drops heavy reports; enabling the Java DB re-breaks scans without a writable cache volume). No behavior change"
-    - kind: changed
-      description: "Dashboard: removed Medium/Low/Unknown from the Trivy CVE severity + trend panels. Trivy only scans HIGH,CRITICAL (3 MiB CRD limit), so those tiers were never freshly populated — the dashboard was showing STALE historical Medium/Low values from VictoriaMetrics' 90-day window that would drift toward 0 as they aged out, creating a misleading 'Medium CVEs improving' trend that was really just data expiring. Panels now show only what is actually scanned (Critical/High). ZAP web-scan Medium/Low panels are unaffected (ZAP genuinely scans those). Cosmetic-only; no scan or metric change"
-    - kind: changed
-      description: "Dashboard scope note: the Fixable C+H panels now state that Java/jar CVEs are excluded by design (offlineScan) and severity is limited to HIGH,CRITICAL — so a low count reads as 'no in-scope vulns', not 'clean'. Prevents misreading e.g. glerp-image's 2 criticals as complete coverage (embedded jars are out of scope, like node_modules). Also corrected a stale 're-scans every 6 hours' description to the actual 7-day interval. Dashboard-only; no scan-behavior change"
-    - kind: fixed
-      description: "Heavy app-image scans (glerp-image) now complete: trivy.offlineScan=true + trivy.skipJavaDBUpdate=true. The glerp-image carries a .jar layer (bundled frappe/posawesome tooling); Trivy's Java-DB init failed deterministically in-cluster ('Unable to initialize the Java DB ... chmod /tmp/trivy/.cache/java-db/...: no such file or directory'), so every scan of that layer died AFTER pulling it (the layer downloads to 100% fine). This — not the intermittent HTTP/2 PROTOCOL_ERROR seen earlier — was the real recurring blocker. Verified on dev: gunicorn scan now writes a report (3/3 attempts). Skipping the Java DB is safe for a Python/frappe app (jars are bundled tooling, low runtime surface, same rationale as skipping node_modules); OS + Python packages still scan"
+      description: "healthchecks.io dead-man switch: an always-firing alert pings healthchecks.io, which alerts if the pings stop. Off by default (healthchecks.*)"
     - kind: added
-      description: "Scan only one workload per glerp tenant: skipResourceByLabels=glerp.io/trivy-skip. All 7 glerp pods run the identical glerp-image and the operator has no image-digest dedup, so scanning all 7 pulls the multi-GB image 7x per tenant. The glerp app chart labels the 6 non-gunicorn Deployments to skip them, leaving gunicorn as the single scanned representative (7x fewer pulls per tenant)"
+      description: "Server hardware alerts from the iDRACs over SNMPv3 (snmp_exporter, Dell MIB). Off by default (snmpExporter.*). docs/idrac-snmp.md"
+    - kind: added
+      description: "Central logs: VictoriaLogs stores (90 days, and 1 year for audit and SSH), Vector collector, log-based alerts through vmalert, and one intake route for logs and Harvester metrics (ingest.*, insert paths only). All off by default. docs/logging.md, docs/harvester.md"
+    - kind: added
+      description: "Harvester: host-down, VM disk and host storage rules plus receivers, rendered for Harvester's own monitoring (harvester.enabled, render only). docs/harvester.md"
+    - kind: added
+      description: "New alerts: LonghornVolumeFaulted (critical), LonghornVolumeDegraded (warning, after alerts.longhornVolumeDegradedFor), NodeFilesystemMetricsMissing (node-exporter reports no disk metrics)"
+    - kind: added
+      description: "Optional link on every alert that opens a prefilled GLerp Issue (glerpIssue.baseUrl)"
     - kind: changed
-      description: "scannerReportTTL 24h -> 168h (weekly). Unchanged images re-pull weekly instead of daily (cuts steady-state bandwidth across a multi-tenant fleet); a new image version still scans immediately on deploy. Re-scans stagger naturally (per-report TTL) + are throttled by concurrency"
+      description: "Telegram and Slack are for outages only: just rules labelled page: telegram (site down, internet down, Harvester host down, hardware critical). Other critical alerts go by email and Karma"
     - kind: changed
-      description: "scanJobsConcurrentLimit 10 -> 4 to limit concurrent large-layer HTTP/2 image pulls, mitigating 'stream error: PROTOCOL_ERROR received from peer' on the heavy glerp-image layers"
-    - kind: fixed
-      description: "Heavy app-image scans (glerp-image) no longer time out: skip node_modules (trivy.skipDirs), raise trivy.timeout + scanJobTimeout to 15m, and drop the deprecated trivy.slow flag. The huge frappe/posawesome node_modules tree caused scans to exceed the 5m default and fail silently (context deadline exceeded) with no report written"
-    - kind: fixed
-      description: "Trivy scan-job throughput: scanJobTTL 1h -> 90s and scanJobsConcurrentLimit 1 -> 10. Completed scan Jobs count against the concurrency limit; at 1h TTL they occupied every slot and starved new scans, so on a full-cluster scan most workloads never got a report and deleting a report didn't regenerate it (looked like the operator was wedged). Root-caused via debug logs"
+      description: "VictoriaMetrics defaults raised to 1 CPU and 1Gi memory (request 256Mi); Longhorn's internal client metrics are dropped at scrape (longhorn.serviceMonitor.dropMetrics); the documented remote-write list names exactly what the dashboards read, plus ALERTS"
     - kind: changed
-      description: "Upgrade trivy-operator subchart 0.32.1 -> 0.35.0 (app 0.30.1 -> 0.33.0)"
+      description: "VeleroBackupFailed also counts PartiallyFailed and manual backups. A ZAP run that produces no report, or can't push its results, now fails instead of counting as a success"
     - kind: fixed
-      description: "Bound Trivy vulnerability scan severity so VulnerabilityReport CRDs stay under the Kubernetes 3 MiB object limit — large glerp-image reports at all-5 severities exceeded it, so the CRD was never written (Request entity too large) and the workload silently got no metric and no dashboard data. Severity is configurable; widening past the safe scope risks re-hitting the limit on the heaviest images"
-    - kind: removed
-      description: "Dead scanJobAdditionalEnvVars/DOCKER_CONFIG scan-job config (invalid subchart key, never rendered) and the unused ghcr-docker-config scan-job volume — Trivy authenticates private scans natively via the workload imagePullSecrets (ghcr-cred)"
+      description: "DirectPV volume usage is scraped again: the PodMonitor finds pods by their metrics port, not a per-install label value (directpv.podSelectorKey/Value are ignored)"
+    - kind: fixed
+      description: "Node filesystem rules also ignore ramfs mounts"
 keywords:
   - monitoring
   - uptime
