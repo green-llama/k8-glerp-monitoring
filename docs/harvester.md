@@ -137,7 +137,7 @@ Add a user `harvester` to the htpasswd Secret (`htpasswd -nbB harvester <passwor
              password: {name: glerp-ingest-client, key: password}
            writeRelabelConfigs:
              - sourceLabels: [__name__]
-               regex: "ALERTS|glerp:longhorn_(cluster|node)_.*|longhorn_node_storage_(capacity|usage|reservation|scheduled)_bytes|longhorn_disk_(capacity|usage)_bytes|longhorn_volume_(actual_size|capacity)_bytes|longhorn_volume_robustness|node_filesystem_(avail|size)_bytes|node_uname_info|kube_node_status_condition"
+               regex: "ALERTS|glerp:longhorn_(cluster|node|disk)_.*|longhorn_node_storage_(capacity|usage|reservation)_bytes|longhorn_disk_(capacity|usage)_bytes|longhorn_volume_(actual_size|capacity)_bytes|longhorn_volume_robustness|node_filesystem_(avail|size)_bytes|node_uname_info|kube_node_status_condition"
                action: keep
              - targetLabel: cluster_name
                replacement: harvester

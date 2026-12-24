@@ -1,0 +1,744 @@
+{
+  "uid": "glerp-storage-disks",
+  "title": "GLerp Storage — Disks",
+  "tags": [
+    "storage",
+    "glerp",
+    "longhorn",
+    "disks"
+  ],
+  "schemaVersion": 39,
+  "version": 1,
+  "editable": true,
+  "refresh": "5m",
+  "time": {
+    "from": "now-30d",
+    "to": "now"
+  },
+  "timezone": "browser",
+  "graphTooltip": 1,
+  "description": "Longhorn disk use: actual use per disk now and over time, and allocated versus used per host. Includes Harvester once its metrics reach this cluster's VictoriaMetrics.",
+  "links": [
+    {
+      "title": "Cluster Overview",
+      "url": "/d/glerp-storage-fleet",
+      "type": "link",
+      "icon": "external link"
+    },
+    {
+      "title": "Capacity Planning",
+      "url": "/d/glerp-storage-growth",
+      "type": "link",
+      "icon": "external link"
+    }
+  ],
+  "templating": {
+    "list": [
+      {
+        "name": "vm_datasource",
+        "label": "Long-term (VictoriaMetrics)",
+        "type": "datasource",
+        "query": "prometheus",
+        "regex": "GLerp.*VictoriaMetrics",
+        "hide": 2,
+        "refresh": 1,
+        "includeAll": false,
+        "current": {},
+        "options": []
+      },
+      {
+        "name": "cluster",
+        "label": "Cluster",
+        "type": "custom",
+        "hide": 0,
+        "includeAll": false,
+        "multi": false,
+        "query": "All : .*, This cluster : .{0}, Harvester : harvester",
+        "current": {
+          "selected": true,
+          "text": "All",
+          "value": ".*"
+        },
+        "options": [
+          {
+            "selected": true,
+            "text": "All",
+            "value": ".*"
+          },
+          {
+            "selected": false,
+            "text": "This cluster",
+            "value": ".{0}"
+          },
+          {
+            "selected": false,
+            "text": "Harvester",
+            "value": "harvester"
+          }
+        ]
+      }
+    ]
+  },
+  "annotations": {
+    "list": []
+  },
+  "panels": [
+    {
+      "type": "text",
+      "title": "",
+      "gridPos": {
+        "h": 3,
+        "w": 24,
+        "x": 0,
+        "y": 0
+      },
+      "transparent": true,
+      "options": {
+        "mode": "markdown",
+        "content": "**Used** is the space actually written on a disk. **Allocated** is the total size of the volumes (VM disks, PVCs) placed on a host; it can be above 100 % of the size on purpose (over-allocation), which is fine while used stays below **90 %**. Alerts: 80 / 90 % on the RKE2 clusters, 90 / 95 % on Harvester, always on space actually used. History: 90 days (VictoriaMetrics)."
+      },
+      "id": 1,
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${vm_datasource}"
+      }
+    },
+    {
+      "type": "stat",
+      "title": "Fullest disk",
+      "description": "Highest actual use of any Longhorn disk in the selection.",
+      "gridPos": {
+        "h": 4,
+        "w": 6,
+        "x": 0,
+        "y": 3
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "#EAB839",
+                "value": 80
+              },
+              {
+                "color": "red",
+                "value": 90
+              }
+            ]
+          },
+          "decimals": 1
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "background",
+        "graphMode": "none",
+        "textMode": "value",
+        "justifyMode": "center"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${vm_datasource}"
+          },
+          "expr": "max(100 * max by (cluster_name, node, disk) (label_replace(glerp:longhorn_disk_usage_bytes{cluster_name=~\"$cluster\"}, \"cluster_name\", \"this cluster\", \"cluster_name\", \"\")) / max by (cluster_name, node, disk) (label_replace(glerp:longhorn_disk_capacity_bytes{cluster_name=~\"$cluster\"}, \"cluster_name\", \"this cluster\", \"cluster_name\", \"\")))",
+          "refId": "A",
+          "range": false,
+          "instant": true
+        }
+      ],
+      "id": 2,
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${vm_datasource}"
+      }
+    },
+    {
+      "type": "stat",
+      "title": "Disks over 90 % used",
+      "description": "Disks whose actual use is above 90 %.",
+      "gridPos": {
+        "h": 4,
+        "w": 6,
+        "x": 6,
+        "y": 3
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 1
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "background",
+        "graphMode": "none",
+        "textMode": "value",
+        "justifyMode": "center"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${vm_datasource}"
+          },
+          "expr": "count((100 * max by (cluster_name, node, disk) (label_replace(glerp:longhorn_disk_usage_bytes{cluster_name=~\"$cluster\"}, \"cluster_name\", \"this cluster\", \"cluster_name\", \"\")) / max by (cluster_name, node, disk) (label_replace(glerp:longhorn_disk_capacity_bytes{cluster_name=~\"$cluster\"}, \"cluster_name\", \"this cluster\", \"cluster_name\", \"\"))) > 90) or vector(0)",
+          "refId": "A",
+          "range": false,
+          "instant": true
+        }
+      ],
+      "id": 3,
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${vm_datasource}"
+      }
+    },
+    {
+      "type": "stat",
+      "title": "Least free space on a disk",
+      "description": "Free space on the disk with the least room left.",
+      "gridPos": {
+        "h": 4,
+        "w": 6,
+        "x": 12,
+        "y": 3
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes",
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "blue",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "background",
+        "graphMode": "none",
+        "textMode": "value",
+        "justifyMode": "center"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${vm_datasource}"
+          },
+          "expr": "min(max by (cluster_name, node, disk) (label_replace(glerp:longhorn_disk_capacity_bytes{cluster_name=~\"$cluster\"}, \"cluster_name\", \"this cluster\", \"cluster_name\", \"\")) - max by (cluster_name, node, disk) (label_replace(glerp:longhorn_disk_usage_bytes{cluster_name=~\"$cluster\"}, \"cluster_name\", \"this cluster\", \"cluster_name\", \"\")))",
+          "refId": "A",
+          "range": false,
+          "instant": true
+        }
+      ],
+      "id": 4,
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${vm_datasource}"
+      }
+    },
+    {
+      "type": "stat",
+      "title": "Disks watched",
+      "description": "Number of Longhorn disks in the selection. A drop means a disk stopped reporting.",
+      "gridPos": {
+        "h": 4,
+        "w": 6,
+        "x": 18,
+        "y": 3
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "blue",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "background",
+        "graphMode": "none",
+        "textMode": "value",
+        "justifyMode": "center"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${vm_datasource}"
+          },
+          "expr": "count(100 * max by (cluster_name, node, disk) (label_replace(glerp:longhorn_disk_usage_bytes{cluster_name=~\"$cluster\"}, \"cluster_name\", \"this cluster\", \"cluster_name\", \"\")) / max by (cluster_name, node, disk) (label_replace(glerp:longhorn_disk_capacity_bytes{cluster_name=~\"$cluster\"}, \"cluster_name\", \"this cluster\", \"cluster_name\", \"\")))",
+          "refId": "A",
+          "range": false,
+          "instant": true
+        }
+      ],
+      "id": 5,
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${vm_datasource}"
+      }
+    },
+    {
+      "type": "bargauge",
+      "title": "Disk use now (space actually used)",
+      "description": "One bar per Longhorn disk, fullest first. Amber from 80 %, red from 90 %.",
+      "gridPos": {
+        "h": 10,
+        "w": 24,
+        "x": 0,
+        "y": 7
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "min": 0,
+          "max": 100,
+          "decimals": 1,
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "#EAB839",
+                "value": 80
+              },
+              {
+                "color": "red",
+                "value": 90
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "orientation": "horizontal",
+        "displayMode": "gradient",
+        "showUnfilled": true,
+        "valueMode": "color",
+        "namePlacement": "left",
+        "sizing": "manual",
+        "minVizHeight": 22,
+        "maxVizHeight": 30,
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${vm_datasource}"
+          },
+          "expr": "sort_desc(100 * max by (cluster_name, node, disk) (label_replace(glerp:longhorn_disk_usage_bytes{cluster_name=~\"$cluster\"}, \"cluster_name\", \"this cluster\", \"cluster_name\", \"\")) / max by (cluster_name, node, disk) (label_replace(glerp:longhorn_disk_capacity_bytes{cluster_name=~\"$cluster\"}, \"cluster_name\", \"this cluster\", \"cluster_name\", \"\")))",
+          "refId": "A",
+          "range": false,
+          "instant": true,
+          "legendFormat": "{{cluster_name}} · {{node}} · {{disk}}"
+        }
+      ],
+      "id": 6,
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${vm_datasource}"
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Disk use over time (space actually used)",
+      "description": "Actual use of each Longhorn disk. The red dashed line is 90 %.",
+      "gridPos": {
+        "h": 10,
+        "w": 24,
+        "x": 0,
+        "y": 17
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "min": 0,
+          "max": 100,
+          "decimals": 1,
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 0,
+            "showPoints": "never",
+            "spanNulls": true,
+            "thresholdsStyle": {
+              "mode": "dashed"
+            }
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "transparent",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 90
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        },
+        "legend": {
+          "displayMode": "table",
+          "placement": "right",
+          "showLegend": true,
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${vm_datasource}"
+          },
+          "expr": "100 * max by (cluster_name, node, disk) (label_replace(glerp:longhorn_disk_usage_bytes{cluster_name=~\"$cluster\"}, \"cluster_name\", \"this cluster\", \"cluster_name\", \"\")) / max by (cluster_name, node, disk) (label_replace(glerp:longhorn_disk_capacity_bytes{cluster_name=~\"$cluster\"}, \"cluster_name\", \"this cluster\", \"cluster_name\", \"\"))",
+          "refId": "A",
+          "range": true,
+          "instant": false,
+          "legendFormat": "{{cluster_name}} · {{node}} · {{disk}}"
+        }
+      ],
+      "id": 7,
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${vm_datasource}"
+      }
+    },
+    {
+      "type": "table",
+      "title": "Allocated and actually used, per host",
+      "description": "Size: all Longhorn disks on the host. Allocated: total size of the volumes placed there (can pass 100 %). Used: space actually written.",
+      "gridPos": {
+        "h": 9,
+        "w": 24,
+        "x": 0,
+        "y": 27
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${vm_datasource}"
+          },
+          "expr": "sum by (cluster_name, node) (label_replace(glerp:longhorn_disk_capacity_bytes{cluster_name=~\"$cluster\"}, \"cluster_name\", \"this cluster\", \"cluster_name\", \"\"))",
+          "refId": "A",
+          "range": false,
+          "instant": true,
+          "format": "table"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${vm_datasource}"
+          },
+          "expr": "max by (cluster_name, node) (label_replace(glerp:longhorn_node_scheduled_bytes{cluster_name=~\"$cluster\"}, \"cluster_name\", \"this cluster\", \"cluster_name\", \"\"))",
+          "refId": "B",
+          "range": false,
+          "instant": true,
+          "format": "table"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${vm_datasource}"
+          },
+          "expr": "100 * max by (cluster_name, node) (label_replace(glerp:longhorn_node_scheduled_bytes{cluster_name=~\"$cluster\"}, \"cluster_name\", \"this cluster\", \"cluster_name\", \"\")) / sum by (cluster_name, node) (label_replace(glerp:longhorn_disk_capacity_bytes{cluster_name=~\"$cluster\"}, \"cluster_name\", \"this cluster\", \"cluster_name\", \"\"))",
+          "refId": "C",
+          "range": false,
+          "instant": true,
+          "format": "table"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${vm_datasource}"
+          },
+          "expr": "sum by (cluster_name, node) (label_replace(glerp:longhorn_disk_usage_bytes{cluster_name=~\"$cluster\"}, \"cluster_name\", \"this cluster\", \"cluster_name\", \"\"))",
+          "refId": "D",
+          "range": false,
+          "instant": true,
+          "format": "table"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${vm_datasource}"
+          },
+          "expr": "100 * sum by (cluster_name, node) (label_replace(glerp:longhorn_disk_usage_bytes{cluster_name=~\"$cluster\"}, \"cluster_name\", \"this cluster\", \"cluster_name\", \"\")) / sum by (cluster_name, node) (label_replace(glerp:longhorn_disk_capacity_bytes{cluster_name=~\"$cluster\"}, \"cluster_name\", \"this cluster\", \"cluster_name\", \"\"))",
+          "refId": "E",
+          "range": false,
+          "instant": true,
+          "format": "table"
+        }
+      ],
+      "transformations": [
+        {
+          "id": "merge",
+          "options": {}
+        },
+        {
+          "id": "filterByValue",
+          "options": {
+            "type": "exclude",
+            "match": "any",
+            "filters": [
+              {
+                "fieldName": "Value #A",
+                "config": {
+                  "id": "isNull",
+                  "options": {}
+                }
+              }
+            ]
+          }
+        },
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true
+            },
+            "indexByName": {
+              "cluster_name": 0,
+              "node": 1,
+              "Value #A": 2,
+              "Value #B": 3,
+              "Value #C": 4,
+              "Value #D": 5,
+              "Value #E": 6
+            },
+            "renameByName": {
+              "cluster_name": "Cluster",
+              "node": "Host",
+              "Value #A": "Size",
+              "Value #B": "Allocated",
+              "Value #C": "Allocated % of size",
+              "Value #D": "Used",
+              "Value #E": "Used % of size"
+            }
+          }
+        },
+        {
+          "id": "sortBy",
+          "options": {
+            "sort": [
+              {
+                "field": "Used % of size",
+                "desc": true
+              }
+            ]
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto"
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "^(Size|Allocated|Used)$"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "bytes"
+              },
+              {
+                "id": "decimals",
+                "value": 1
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Allocated % of size"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "percent"
+              },
+              {
+                "id": "decimals",
+                "value": 0
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Used % of size"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "percent"
+              },
+              {
+                "id": "decimals",
+                "value": 1
+              },
+              {
+                "id": "min",
+                "value": 0
+              },
+              {
+                "id": "max",
+                "value": 100
+              },
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "color": "green",
+                      "value": null
+                    },
+                    {
+                      "color": "#EAB839",
+                      "value": 80
+                    },
+                    {
+                      "color": "red",
+                      "value": 90
+                    }
+                  ]
+                }
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "thresholds"
+                }
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "gauge",
+                  "mode": "gradient",
+                  "valueDisplayMode": "text"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm"
+      },
+      "id": 8,
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${vm_datasource}"
+      }
+    }
+  ]
+}

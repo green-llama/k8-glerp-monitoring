@@ -635,6 +635,22 @@ live rancher-monitoring configuration.
 
 ---
 
+## Disks dashboard
+
+`GLerp Storage — Disks` shows how full each Longhorn disk really is, now and over time:
+- **Disk use now:** one bar per disk, fullest first. Amber from 80 %, red from 90 %.
+- **Disk use over time:** each disk's actual use, with the 90 % line. 90 days of history.
+- **Allocated and actually used, per host:** the size of the host's Longhorn disks, the total
+  size of the volumes placed there (can be over 100 %: over-allocation is fine while actual use
+  stays low), and the space actually used.
+
+"Used" is always the space actually written on the disk (`longhorn_disk_usage_bytes`), the same
+number the disk alerts use. It reads the `glerp:longhorn_disk_*` and `glerp:longhorn_node_scheduled_bytes`
+recording rules from VictoriaMetrics, so no remote-write change is needed. History starts when
+the chart version with these rules is installed. The **Cluster** selector picks this cluster,
+Harvester (once its metrics reach this cluster's VictoriaMetrics, see [docs/harvester.md](docs/harvester.md)),
+or both.
+
 ## Capacity Planning & Growth dashboard
 
 The `GLerp Storage — Capacity Planning & Growth` dashboard answers one question: **which storage

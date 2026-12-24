@@ -1,4 +1,4 @@
-rule_files: [t-storage-alerts.yaml]
+rule_files: [t-storage-alerts.yaml, t-storage-recording.yaml]
 evaluation_interval: 1m
 tests:
   # Node h1 has two disks, one 85 % and one 63 % full: only the full one alerts.
@@ -48,3 +48,32 @@ tests:
             exp_annotations:
               summary: "CRITICAL: Longhorn disk on h3 above 90%"
               description: "Disk d4 on node h3 (cluster gl-dev2) is 95.0% full (threshold: 90%). Longhorn stops placing new copies on it; volumes with a copy there stop when it is full."
+
+  # Recording rules for the Disks dashboard: one series per node and disk, even when
+  # longhorn-manager restarts and its pod label changes.
+  - interval: 1m
+    input_series:
+      - series: 'longhorn_disk_usage_bytes{node="h1",disk="d1",pod="m-old"}'
+        values: '40x5 _x5'
+      - series: 'longhorn_disk_usage_bytes{node="h1",disk="d1",pod="m-new"}'
+        values: '_x5 42x5'
+      - series: 'longhorn_disk_capacity_bytes{node="h1",disk="d1",pod="m-new"}'
+        values: '100x10'
+      - series: 'longhorn_node_storage_scheduled_bytes{node="h1",pod="m-new"}'
+        values: '150x10'
+    promql_expr_test:
+      - expr: glerp:longhorn_disk_usage_bytes
+        eval_time: 8m
+        exp_samples:
+          - labels: 'glerp:longhorn_disk_usage_bytes{node="h1",disk="d1"}'
+            value: 42
+      - expr: glerp:longhorn_disk_capacity_bytes
+        eval_time: 8m
+        exp_samples:
+          - labels: 'glerp:longhorn_disk_capacity_bytes{node="h1",disk="d1"}'
+            value: 100
+      - expr: glerp:longhorn_node_scheduled_bytes
+        eval_time: 8m
+        exp_samples:
+          - labels: 'glerp:longhorn_node_scheduled_bytes{node="h1"}'
+            value: 150

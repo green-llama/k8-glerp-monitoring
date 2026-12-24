@@ -5,7 +5,7 @@ description: >
   Unified observability for GLerp RKE2 clusters. Covers uptime/SLA probing (Blackbox
   Exporter), storage utilization (Longhorn, MinIO, DirectPV, node filesystems), and
   security compliance (Trivy CVE scanning, kube-bench CIS, OWASP ZAP). Includes shared
-  VictoriaMetrics (90-day retention), unified AlertManager routing, and nine Grafana
+  VictoriaMetrics (90-day retention), unified AlertManager routing, and ten Grafana
   dashboards. New sites auto-discovered by labeling their Kubernetes Service.
 type: application
 version: 2.7.0-rc.1
@@ -36,6 +36,7 @@ annotations:
     - kind: fixed
       description: "DirectPV volume usage is scraped again: the PodMonitor finds pods by their metrics port, not a per-install label value (directpv.podSelectorKey/Value are ignored)"
     - kind: fixed
+      description: "New dashboard GLerp Storage — Disks: actual use per Longhorn disk now and over 90 days, and allocated versus used per host, for this cluster and Harvester (recording rules glerp:longhorn_disk_*, glerp:longhorn_node_scheduled_bytes)"
       description: "Node filesystem rules also ignore ramfs mounts"
 keywords:
   - monitoring

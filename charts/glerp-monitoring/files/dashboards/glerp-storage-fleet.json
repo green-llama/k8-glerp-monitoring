@@ -36,6 +36,12 @@
       "url": "/d/glerp-storage-growth",
       "type": "link",
       "icon": "external link"
+    },
+    {
+      "title": "Disks",
+      "url": "/d/glerp-storage-disks",
+      "type": "link",
+      "icon": "external link"
     }
   ],
   "panels": [

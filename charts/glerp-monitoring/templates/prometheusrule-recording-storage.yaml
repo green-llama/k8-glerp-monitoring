@@ -67,6 +67,21 @@ spec:
             longhorn_node_storage_usage_bytes
             / longhorn_node_storage_capacity_bytes
 
+        # Per disk, for the "GLerp Storage — Disks" dashboard. Usage is the space actually
+        # used on the disk, not what is allocated to volumes. Grouped by node and disk only,
+        # so a longhorn-manager restart doesn't start new series. The glerp: prefix sends
+        # them to VictoriaMetrics through the existing remote-write filter (90 days).
+        - record: glerp:longhorn_disk_usage_bytes
+          expr: max by (node, disk) (longhorn_disk_usage_bytes)
+
+        - record: glerp:longhorn_disk_capacity_bytes
+          expr: max by (node, disk) (longhorn_disk_capacity_bytes)
+
+        # Space allocated (scheduled) to volumes per node. Over 100 % of capacity means
+        # the node is over-allocated, which is fine while actual use stays low.
+        - record: glerp:longhorn_node_scheduled_bytes
+          expr: max by (node) (longhorn_node_storage_scheduled_bytes)
+
     # ── Longhorn per-customer soft-cap quota metrics ───────────────────────────
     # Generated from the customers list in values.yaml.
     # Only emitted for customers with an explicit quotaGi.longhorn value set.
