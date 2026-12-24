@@ -1,0 +1,26 @@
+# DirectPV volume space alert, with the labels the node-server metrics actually carry
+# (node from the PodMonitor relabel, volumeID, tenant).
+rule_files: [t-storage-alerts.yaml]
+evaluation_interval: 1m
+tests:
+  - interval: 1m
+    input_series:
+      - series: 'directpv_stats_bytes_used{job="directpv",node="wn01",volumeID="pvc-abc",tenant=""}'
+        values: '85x30'
+      - series: 'directpv_stats_bytes_total{job="directpv",node="wn01",volumeID="pvc-abc",tenant=""}'
+        values: '100x30'
+      - series: 'directpv_stats_bytes_used{job="directpv",node="wn02",volumeID="pvc-def",tenant=""}'
+        values: '10x30'
+      - series: 'directpv_stats_bytes_total{job="directpv",node="wn02",volumeID="pvc-def",tenant=""}'
+        values: '100x30'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: DirectPVDriveSpaceWarning
+        exp_alerts: []
+      - eval_time: 20m
+        alertname: DirectPVDriveSpaceWarning
+        exp_alerts:
+          - exp_labels: {severity: warning, alert_type: storage, cluster: gl-dev2, job: directpv, node: wn01, volumeID: pvc-abc}   # cluster: chart default; empty tenant = absent
+            exp_annotations:
+              summary: "DirectPV volume pvc-abc on wn01 above 80%"
+              description: "DirectPV volume pvc-abc (a MinIO disk) on node wn01 is using 85.0% of capacity (threshold: 80%)."

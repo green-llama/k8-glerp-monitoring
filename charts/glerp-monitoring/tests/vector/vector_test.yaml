@@ -1,5 +1,5 @@
 # Vector unit tests for the transforms in the chart's Vector config.
-# Run: vector test <rendered vector.yaml> tests/vector_test.yaml  (see tests/README.md)
+# Run: vector test <rendered vector.yaml> tests/vector/vector_test.yaml  (see tests/README.md)
 tests:
   - name: audit event keeps metadata, drops request/response bodies
     inputs:

@@ -267,8 +267,11 @@ creating the Grafana service account token and enabling the dashboard link.
 
 ## Optional: Telegram and Slack Alerts
 
-In addition to email, the chart can send critical alerts to **Telegram** and/or **Slack** — useful
-for phone push notifications. Both are opt-in and can be enabled independently.
+In addition to email, the chart can send **outages** to **Telegram** and/or **Slack**, for phone push
+notifications. Both are opt-in and can be enabled independently. From 2.7.0 on only rules labelled
+`page: telegram` go there (site down, internet down, server hardware critical); other critical alerts
+go to email and Karma only. Messages are short: alert, site, cluster, start time, Karma link.
+How staff respond: [docs/alert-response.md](docs/alert-response.md).
 
 ### Telegram
 
@@ -295,7 +298,7 @@ for phone push notifications. Both are opt-in and can be enabled independently.
          name: telegram-alertmanager-secret
          key: bot_token
    ```
-6. `helm upgrade` — critical alerts will now also be sent to Telegram
+6. `helm upgrade`: outages (`page: telegram`) now also go to Telegram
 
 ### Slack
 
@@ -409,6 +412,16 @@ alerting works.
 | `GLerpSiteCertExpiringSoon` | TLS certificate expires in < 30 days | Warning |
 | `ISPConnectivityLost` | Majority of external probes fail ≥ 2 min | Critical |
 | `ExternalProbePartialFailure` | One external probe failing ≥ 10 min | Info |
+
+`GLerpSiteDown` and `ISPConnectivityLost` also go to Telegram (`page: telegram`).
+
+Other alert families, each with its own page:
+- Storage (Longhorn, DirectPV, MinIO, node filesystems) and Velero backups: `templates/prometheusrule-alerts-storage.yaml`, `templates/prometheusrule-alerts-email-digest.yaml`, [docs/email-digest.md](docs/email-digest.md)
+- Server hardware over SNMPv3 (`ServerHardwareCritical` pages Telegram): [docs/idrac-snmp.md](docs/idrac-snmp.md)
+- Alerts from logs (SSH failures, root SSH, Secret/RBAC changes by people): [docs/logging.md](docs/logging.md)
+- Dead-man switch (`HealthchecksPing` → healthchecks.io): `healthchecks.*` in values.yaml
+
+All of them, from every cluster, show in Karma: [docs/karma.md](docs/karma.md).
 
 **ISP suppression**: during an `ISPConnectivityLost` event, all `GLerpSiteDown` and
 `GLerpSiteDegraded` alerts are automatically suppressed — one ISP alert fires instead of one

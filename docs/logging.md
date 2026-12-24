@@ -111,7 +111,7 @@ A Grafana data source behind Google sign-in comes next, so staff can search with
 
 ## How it was tested (2026-12-24, dev, namespace glerp-alerting-dev)
 
-- `vector validate` on the rendered config for each combination: default, without the journal, without the audit log, and with remote sinks plus basic auth. `vector test` passes `tests/vector_test.yaml` (7 tests; see `charts/glerp-monitoring/tests/README.md`).
+- `vector validate` on the rendered config for each combination: default, without the journal, without the audit log, and with remote sinks plus basic auth. `vector test` passes `tests/vector/vector_test.yaml` (7 tests; see `charts/glerp-monitoring/tests/README.md`).
 - Both stores ran on 2 Gi encrypted volumes, alongside vmalert pointed at a test Alertmanager. A test Vector ran the chart's transforms over sample audit and SSH lines from a ConfigMap.
 - In the store, the audit events had metadata only. A search for the sample password found nothing.
 - The built-in rules `SSHLoginFailuresHigh` and `SecretsOrPermissionsChangedByPerson` fired from the samples, each at its first aligned run. The second fired once for each change made by a person and ignored the system account's read. Both reached the test Alertmanager on the email route. Two test rules (1-minute interval, same queries) also sent their email to the test inbox (Mailpit). `SSHRootLogin` was loaded but not triggered (no root login in the samples).

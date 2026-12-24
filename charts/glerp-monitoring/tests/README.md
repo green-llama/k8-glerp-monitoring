@@ -23,7 +23,7 @@ are removed, non-JSON audit lines are dropped, SSH journal entries are trimmed, 
 namespaces are dropped. Render the config, then run the tests:
 
 ```bash
-mkdir -p /tmp/vt && cp tests/vector_test.yaml /tmp/vt/
+mkdir -p /tmp/vt && cp tests/vector/vector_test.yaml /tmp/vt/
 helm template t . --set vector.enabled=true --set cluster.name=dev -s templates/vector.yaml \
   | python3 -c 'import sys,yaml
 for d in yaml.safe_load_all(sys.stdin):

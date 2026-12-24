@@ -166,10 +166,10 @@ spec:
           annotations:
             {{- include "glerp-monitoring.issueLink" $ | nindent 12 }}
             summary: >-
-              DirectPV drive {{ "{{" }} $labels.drive {{ "}}" }} on
+              DirectPV volume {{ "{{" }} $labels.volumeID {{ "}}" }} on
               {{ "{{" }} $labels.node {{ "}}" }} above {{ .Values.alerts.directpvDriveWarningPct }}%
             description: >-
-              DirectPV drive {{ "{{" }} $labels.drive {{ "}}" }} on node
+              DirectPV volume {{ "{{" }} $labels.volumeID {{ "}}" }} (a MinIO disk) on node
               {{ "{{" }} $labels.node {{ "}}" }} is using
               {{ "{{" }} $value | printf "%.1f" {{ "}}" }}% of capacity
               (threshold: {{ .Values.alerts.directpvDriveWarningPct }}%).
