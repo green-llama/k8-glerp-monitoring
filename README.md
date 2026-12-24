@@ -8,10 +8,10 @@ This repository holds three charts (since 3.0):
 | Chart | Installed on | What |
 |---|---|---|
 | **glerp-monitoring** (this README) | dev and production | site probes and SLA, VictoriaMetrics, dashboards, customer storage alerts, security scans, Maintenance Admin |
-| [glerp-monitoring-agent](charts/glerp-monitoring-agent/README.md) | every cluster, Harvester included | storage, backup and node alert rules; sends the cluster's alerts to production; Vector for central logs |
-| [glerp-alerting-hub](charts/glerp-alerting-hub/README.md) | production only | delivers every cluster's alerts (email, Telegram for outages, daily email, healthchecks.io), Karma, the intake route, iDRAC hardware alerts, central logs |
+| [glerp-monitoring-agent](https://github.com/green-llama/helm-charts/tree/main/charts/glerp-monitoring-agent) | every cluster, Harvester included | storage, backup and node alert rules; sends the cluster's alerts to production; Vector for central logs |
+| [glerp-alerting-hub](https://github.com/green-llama/helm-charts/tree/main/charts/glerp-alerting-hub) | production only | delivers every cluster's alerts (email, Telegram for outages, daily email, healthchecks.io), Karma, the intake route, iDRAC hardware alerts, central logs |
 
-Upgrading from 2.x: [docs/upgrade-3.0.0.md](docs/upgrade-3.0.0.md). Production rollout: [docs/rollout-production.md](docs/rollout-production.md).
+Upgrading from 2.x: [docs/upgrade-3.0.0.md](https://github.com/green-llama/k8-glerp-monitoring/blob/main/docs/upgrade-3.0.0.md). Production rollout: [docs/rollout-production.md](https://github.com/green-llama/k8-glerp-monitoring/blob/main/docs/rollout-production.md).
 
 ## What This Does
 
