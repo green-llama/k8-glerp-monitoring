@@ -61,6 +61,7 @@ Change Management task: 45cfh7k1cl. **Found 2026-12-24 (check 0.7): Harvester's 
 | LonghornVolumeFaulted | a VM disk (Longhorn volume) has no healthy copy, 5 min | email (critical) |
 | LonghornVolumeDegraded | a VM disk missing a copy for `alerts.longhornVolumeDegradedFor` (2h here) | email |
 | LonghornNodeStorageHigh / Critical | a host's Longhorn disks over 80 / 90 % | email |
+| LonghornDiskStorageHigh / Critical | one Longhorn disk over 80 / 90 %, on hosts with more than one disk (2026-12-24: two disks at 83 and 85 %, so the warning fires as soon as this is applied) | email |
 | NodeFilesystemSpaceWarning / Critical, NodeFilesystemMetricsMissing | host filesystems over 80 / 90 %, or no disk metrics | email |
 | HealthchecksPing | always firing; Alertmanager pings healthchecks.io | healthchecks.io (it alerts if pings stop) |
 
@@ -75,6 +76,7 @@ The customer storage rules are left out (`alerts.customerStorage=false`): Harves
        alertmanagerConfigMatcherStrategy:
          type: None
    ```
+   In the same add-on values, lower `prometheus.prometheusSpec.retentionSize` from `50GiB` to `40GiB`. It equals the 50Gi volume today, so the volume fills (write-ahead log and compaction need room) before size-based cleanup starts; Longhorn already warns that the volume is nearly full (2026-12-24).
 2. In `cattle-monitoring-system` on Harvester, create the Secrets the receivers read: `alertmanager-smtp-secret` (key `smtp_auth_password`), `telegram-alertmanager-secret` (the bot token, same as production), and `healthchecks-ping` (key `url`, **a check of its own** in healthchecks.io named "Harvester", period 5 min, grace 10 min).
 3. Render and review, using production's email and Telegram settings:
    ```bash
@@ -156,5 +158,5 @@ A Harvester upgrade can reset an add-on's values. Afterwards check:
 ## Not yet done
 
 - Only the read-only checks (section 0) have run on Harvester (2026-12-24). The rules have promtool unit tests (`charts/glerp-monitoring/tests/harvester_test.yaml`, `longhorn_volume_test.yaml`), and the rendered set and the intake route were checked against the dev cluster's API.
-- **VM disks with only one copy.** Longhorn has no metric for a volume's number of copies. Check 0.5 on 2026-12-24: 32 of 39 volumes have one copy, 1 has two, 6 have three. A one-copy volume never shows as degraded; losing its disk makes it faulted (LonghornVolumeFaulted). Whether that is intended is being checked. To alert on it, the options are kube-state-metrics' custom resource metrics on Harvester's `volumes.longhorn.io`, or a weekly check by hand.
+- **VM disks with only one copy.** Longhorn has no metric for a volume's number of copies. Check 0.5 on 2026-12-24: 32 of 39 volumes have one copy, 1 has two, 6 have three. A one-copy volume never shows as degraded; losing its disk makes it faulted (LonghornVolumeFaulted). All 32 are the RKE2 clusters' VM disks (dev and production control plane and workers, and the Rancher management nodes). The three-copy volumes are Harvester's own monitoring volumes and the admin workstation's disks. The storage classes they came from ask for 3 copies, so the count was lowered on the volumes. A lost host disk then means rebuilding the VMs whose disks were on it, as on 2026-12-18. Whether this is the intended design is for the owner to confirm. To alert on it, the options are kube-state-metrics' custom resource metrics on Harvester's `volumes.longhorn.io`, or a weekly check by hand.
 - **Physical disks and RAID** are watched through iDRAC ([idrac-snmp.md](idrac-snmp.md)), not through Harvester.

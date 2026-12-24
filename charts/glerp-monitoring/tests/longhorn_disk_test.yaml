@@ -1,0 +1,50 @@
+rule_files: [t-storage-alerts.yaml]
+evaluation_interval: 1m
+tests:
+  # Node h1 has two disks, one 85 % and one 63 % full: only the full one alerts.
+  # Node h2 has one disk at 85 %: left to LonghornNodeStorageHigh, no disk alert.
+  # Node h3 has two disks, one 95 % full: warning and critical for that disk.
+  - interval: 1m
+    input_series:
+      - series: 'longhorn_disk_capacity_bytes{node="h1",disk="d1",pod="m1"}'
+        values: '100x30'
+      - series: 'longhorn_disk_usage_bytes{node="h1",disk="d1",pod="m1"}'
+        values: '85x30'
+      - series: 'longhorn_disk_capacity_bytes{node="h1",disk="d2",pod="m1"}'
+        values: '100x30'
+      - series: 'longhorn_disk_usage_bytes{node="h1",disk="d2",pod="m1"}'
+        values: '63x30'
+      - series: 'longhorn_disk_capacity_bytes{node="h2",disk="d3",pod="m2"}'
+        values: '100x30'
+      - series: 'longhorn_disk_usage_bytes{node="h2",disk="d3",pod="m2"}'
+        values: '85x30'
+      - series: 'longhorn_disk_capacity_bytes{node="h3",disk="d4",pod="m3"}'
+        values: '100x30'
+      - series: 'longhorn_disk_usage_bytes{node="h3",disk="d4",pod="m3"}'
+        values: '95x30'
+      - series: 'longhorn_disk_capacity_bytes{node="h3",disk="d5",pod="m3"}'
+        values: '100x30'
+      - series: 'longhorn_disk_usage_bytes{node="h3",disk="d5",pod="m3"}'
+        values: '10x30'
+    alert_rule_test:
+      - eval_time: 14m
+        alertname: LonghornDiskStorageHigh
+        exp_alerts: []
+      - eval_time: 16m
+        alertname: LonghornDiskStorageHigh
+        exp_alerts:
+          - exp_labels: {severity: warning, alert_type: storage, cluster: gl-dev2, node: h1, disk: d1}
+            exp_annotations:
+              summary: "Longhorn disk on h1 above 80%"
+              description: "Disk d1 on node h1 (cluster gl-dev2) is 85.0% full (threshold: 80%). Longhorn stops placing new copies on it; volumes with a copy there stop when it is full."
+          - exp_labels: {severity: warning, alert_type: storage, cluster: gl-dev2, node: h3, disk: d4}
+            exp_annotations:
+              summary: "Longhorn disk on h3 above 80%"
+              description: "Disk d4 on node h3 (cluster gl-dev2) is 95.0% full (threshold: 80%). Longhorn stops placing new copies on it; volumes with a copy there stop when it is full."
+      - eval_time: 6m
+        alertname: LonghornDiskStorageCritical
+        exp_alerts:
+          - exp_labels: {severity: critical, alert_type: storage, cluster: gl-dev2, node: h3, disk: d4}
+            exp_annotations:
+              summary: "CRITICAL: Longhorn disk on h3 above 90%"
+              description: "Disk d4 on node h3 (cluster gl-dev2) is 95.0% full (threshold: 90%). Longhorn stops placing new copies on it; volumes with a copy there stop when it is full."

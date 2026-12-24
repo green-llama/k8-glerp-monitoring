@@ -24,7 +24,7 @@ annotations:
     - kind: added
       description: "Harvester: host-down, VM disk and host storage rules plus receivers, rendered for Harvester's own monitoring (harvester.enabled, render only). docs/harvester.md"
     - kind: added
-      description: "New alerts: LonghornVolumeFaulted (critical), LonghornVolumeDegraded (warning, after alerts.longhornVolumeDegradedFor), NodeFilesystemMetricsMissing (node-exporter reports no disk metrics)"
+      description: "New alerts: LonghornVolumeFaulted (critical), LonghornVolumeDegraded (warning, after alerts.longhornVolumeDegradedFor), LonghornDiskStorageHigh/Critical (per disk, on nodes with more than one Longhorn disk), NodeFilesystemMetricsMissing (node-exporter reports no disk metrics)"
     - kind: added
       description: "Optional link on every alert that opens a prefilled GLerp Issue (glerpIssue.baseUrl)"
     - kind: changed

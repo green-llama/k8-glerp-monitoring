@@ -447,7 +447,7 @@ alerting works.
 `GLerpSiteDown` and `ISPConnectivityLost` also go to Telegram (`page: telegram`).
 
 Other alert families, each with its own page:
-- Storage (Longhorn nodes and volumes, DirectPV, MinIO, node filesystems) and Velero backups: `templates/prometheusrule-alerts-storage.yaml`, `templates/prometheusrule-alerts-email-digest.yaml`, [docs/email-digest.md](docs/email-digest.md)
+- Storage (Longhorn nodes, disks and volumes, DirectPV, MinIO, node filesystems) and Velero backups: `templates/prometheusrule-alerts-storage.yaml`, `templates/prometheusrule-alerts-email-digest.yaml`, [docs/email-digest.md](docs/email-digest.md)
 - Server hardware over SNMPv3 (`ServerHardwareCritical` pages Telegram): [docs/idrac-snmp.md](docs/idrac-snmp.md)
 - Harvester: host down (`HarvesterHostDown` pages Telegram), VM disks and host storage, on Harvester's own monitoring: [docs/harvester.md](docs/harvester.md)
 - Alerts from logs (SSH failures, root SSH, Secret/RBAC changes by people): [docs/logging.md](docs/logging.md)
