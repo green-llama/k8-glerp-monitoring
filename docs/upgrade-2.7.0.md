@@ -1,0 +1,44 @@
+# Upgrading to glerp-monitoring 2.7.0
+
+Each cluster's upgrade is a Change Management task (PROJ-0034), approved before the work. Order: **dev → production → Rancher management (rendered manifests, see docs/email-digest.md) → Harvester**.
+
+## What changes on `helm upgrade` with your current values
+
+| Change | Effect |
+|---|---|
+| **Telegram/Slack: outages only** | Before, every `severity: critical` alert went to Telegram. Now only rules labelled `page: telegram` do: GLerpSiteDown and ISPConnectivityLost (plus ServerHardwareCritical once SNMP is on). Other critical alerts (storage, Velero) go to email and Karma only. Messages are shorter: alert, site, cluster, start time, Karma link (if `karma.publicUrl` is set). |
+| **VeleroBackupFailed is wider** | It now also counts PartiallyFailed backups and manual backups, over the digest's look-back window (max gap days × 24 h + 1 h). It's still in the daily digest. Expect it to show existing partial failures still within that window. |
+| **DirectPV is scraped again** | The PodMonitor no longer uses `directpv.podSelectorValue` (its per-install suffix was stale on dev, so DirectPV volume usage had never been collected there). DirectPV usage panels fill in, and DirectPVDriveSpaceWarning can fire for the first time. On dev no volume is above 1 %; check production before upgrading (below). Remove `directpv.podSelectorKey`/`podSelectorValue` from your values; they are ignored. |
+| **DirectPVDriveSpaceWarning text** | Names the volume (`volumeID`) instead of an empty "drive". |
+| **Node filesystem rules** | Also ignore `ramfs` (systemd credential mounts, size 0). No alert changes. |
+
+Everything else in 2.7.0 is **off by default**: Karma, healthchecks.io, iDRAC SNMP, VictoriaLogs, vmalert log alerts, Vector, and the GLerp Issue link (`glerpIssue.baseUrl`).
+
+## Before upgrading production
+
+1. Check DirectPV volume usage, since its alert starts evaluating after the upgrade. A volume over 80 % fires within 15 minutes:
+   ```bash
+   kubectl get pods -n directpv -o wide --request-timeout=10s | grep node-server   # pod IPs
+   # then, from any pod that can reach them:  curl -s http://<podIP>:10443/metrics | grep ^directpv_stats_bytes
+   # used / total per volumeID above 0.8 = will alert
+   ```
+2. Check that the Telegram bot Secret and chat ID are unchanged. Nothing new is needed for Telegram.
+3. Keep the current values file and add only what you turn on (see each feature's doc). Avoid `-f values.yaml` together with `--reuse-values`.
+
+## Turning on the new parts (each its own task)
+
+| Part | Needs first | Guide |
+|---|---|---|
+| Karma | Rancher user + token (Rancher admin), ExternalSecret, Rancher's internal address | docs/karma.md |
+| healthchecks.io | one check per Alertmanager; ping URL in Vault → Secret `healthchecks-ping` | values `healthchecks.*` |
+| iDRAC hardware | SNMPv3 user + IP filter on each iDRAC; Secret `idrac-snmp-credentials` | docs/idrac-snmp.md |
+| Central logs | production: stores + vmalert; other clusters: ingest route, then Vector | docs/logging.md |
+| GLerp Issue link | Issue Type "Infrastructure Alert" on greenllama.tech; `glerpIssue.baseUrl` | README, Karma section |
+| Alert history | add `ALERTS` to each cluster's remoteWrite keep list (Rancher Monitoring values) | README, Installation |
+
+## After upgrading
+
+- `kubectl get prometheusrules -n <namespace>`: all rule objects present; Prometheus `/rules` shows no errors.
+- Prometheus `/targets`: the `podMonitor/<namespace>/<release>-directpv` pool has one target per node, all UP.
+- Alertmanager `/#/status`: the route tree has `page="telegram"` → messaging-critical before the severity routes.
+- Fire a test outage only in an agreed window. Otherwise the next real GLerpSiteDown is the check.
