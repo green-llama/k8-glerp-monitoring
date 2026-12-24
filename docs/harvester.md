@@ -14,32 +14,39 @@ Alerts are evaluated and sent **on Harvester itself**, not on production. When H
 
 ## 0. Before you start: read-only checks
 
-Run these against Harvester (for example on a Harvester node as root, with `export KUBECONFIG=/etc/rancher/rke2/rke2.yaml`). They change nothing. Their output decides details below, marked **(check 0.N)**. Lines that could hold credentials are filtered out.
+Run these against Harvester (for example on a Harvester node as root, with `export KUBECONFIG=/etc/rancher/rke2/rke2.yaml`). They change nothing. Their output decides details below, marked **(check 0.N)**. Lines that could hold credentials are filtered out. The output is also saved to `/tmp/harvester-checks.txt`.
 
 ```bash
+{
 P=/api/v1/namespaces/cattle-monitoring-system/services/http:rancher-monitoring-prometheus:9090/proxy/api/v1/query
 q() { kubectl get --raw "$P?query=$1" --request-timeout=30s; echo; }
-# 0.1 Versions, hosts, add-ons
+echo "== 0.1 Versions, hosts, add-ons"
 kubectl get nodes -o wide --request-timeout=10s
-kubectl get settings.harvesterhci.io server-version -o jsonpath='{.value}{"\n"}' 2>/dev/null
+kubectl get settings.harvesterhci.io server-version -o jsonpath='{.value}{"\n"}'
 kubectl get addons.harvesterhci.io -A --request-timeout=10s
-# 0.2 Monitoring add-on settings (credential lines removed) and what is running
+echo "== 0.2 Monitoring add-on settings (credential lines removed) and what is running"
 kubectl -n cattle-monitoring-system get addons.harvesterhci.io rancher-monitoring -o jsonpath='{.spec.valuesContent}' | grep -v -i -E 'key|secret|token|password'
 kubectl -n cattle-monitoring-system get deploy,sts,ds --request-timeout=10s
-# 0.3 Which AlertmanagerConfigs and rules the operator picks up
+echo "== 0.3 Which AlertmanagerConfigs and rules the operator picks up"
 kubectl -n cattle-monitoring-system get alertmanager -o jsonpath='{range .items[*]}{.metadata.name} selector={.spec.alertmanagerConfigSelector} ns={.spec.alertmanagerConfigNamespaceSelector} matcher={.spec.alertmanagerConfigMatcherStrategy}{"\n"}{end}'
 kubectl -n cattle-monitoring-system get prometheus -o jsonpath='{range .items[*]}{.metadata.name} ruleSelector={.spec.ruleSelector} ruleNs={.spec.ruleNamespaceSelector} retention={.spec.retention} remoteWrite={.spec.remoteWrite}{"\n"}{end}' | grep -v -i -E 'password'
 kubectl get alertmanagerconfigs,prometheusrules -A --no-headers --request-timeout=10s | awk '{print $1, $2}'
-# 0.4 Metrics this page relies on (a count per name; missing names are simply absent)
+echo "== 0.4 Metrics this page relies on (a count per name; missing names are simply absent)"
 q 'count%20by%20(__name__)(%7B__name__%3D~%22longhorn_(node_storage_.*%7Cdisk_.*%7Cvolume_robustness%7Cvolume_actual_size_bytes%7Cvolume_capacity_bytes)%7Cnode_filesystem_(avail%7Csize)_bytes%7Cnode_uname_info%7Ckube_node_status_condition%22%7D)'
 q 'count%20by%20(state)(longhorn_volume_robustness%20%3D%3D%201)'
 q 'sum(node_scrape_collector_success%7Bcollector%3D%22filesystem%22%7D)'
 q 'count%20by%20(cluster_name%2C%20cluster_id)(node_uname_info)'
-# 0.5 VM disks by number of copies (Longhorn has no metric for this)
+echo "== 0.5 VM disks by number of copies (Longhorn has no metric for this)"
 kubectl -n longhorn-system get volumes.longhorn.io --no-headers -o custom-columns=R:.spec.numberOfReplicas | sort | uniq -c
-# 0.6 Logging add-on
+echo "== 0.6 Logging add-on"
 kubectl -n cattle-logging-system get pods --request-timeout=10s
 kubectl get clusterflows.logging.banzaicloud.io,clusteroutputs.logging.banzaicloud.io -A --request-timeout=10s
+echo "== 0.7 Where Harvester's Alertmanager sends alerts today (routes and receiver names; addresses and credentials removed)"
+kubectl get --raw /api/v1/namespaces/cattle-monitoring-system/services/http:rancher-monitoring-alertmanager:9093/proxy/api/v2/status --request-timeout=30s | sed 's/\\n/\n/g' | grep -v -i -E 'key|secret|token|password|username|url|chat_id|to:|from:|smarthost|hello'
+echo
+echo "== 0.8 Alerts firing now, by name and severity"
+q 'count%20by%20(alertname%2Cseverity)(ALERTS%7Balertstate%3D%22firing%22%7D)'
+} 2>&1 | tee /tmp/harvester-checks.txt
 ```
 
 ## 1. Alerts on Harvester
