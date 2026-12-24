@@ -12,12 +12,11 @@ spec:
     matchNames:
       - {{ .Values.directpv.namespace }}
   # Targets the node-server DaemonSet pods directly — no Kubernetes Service fronts DirectPV.
-  # DirectPV exposes per-drive metrics on port 10443 (named "metrics"), not the readiness port (30443).
-  # The pod selector label is installation-specific — get it with:
-  #   kubectl get daemonset node-server -n directpv -o jsonpath='{.spec.selector.matchLabels}'
-  selector:
-    matchLabels:
-      {{ .Values.directpv.podSelectorKey }}: {{ required "directpv.podSelectorValue must be set — run: kubectl get daemonset node-server -n directpv -o jsonpath='{.spec.selector.matchLabels}'" .Values.directpv.podSelectorValue | quote }}
+  # Any pod in the DirectPV namespace, scraped only on the container port named "metrics"
+  # (10443, plain HTTP), which only node-server has. No per-install label: DirectPV's
+  # selector label carries a random suffix (e.g. directpv-min-io-hrpl5) that changes with
+  # each install, and a stale value silently stopped all DirectPV scraping.
+  selector: {}
   podMetricsEndpoints:
     - port: metrics
       path: /metrics

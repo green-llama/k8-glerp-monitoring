@@ -175,14 +175,14 @@ spec:
               (threshold: {{ .Values.alerts.directpvDriveWarningPct }}%).
 
         # ── Node filesystem space ──────────────────────────────────────────────
-        # Excludes tmpfs and devtmpfs — only real mounted filesystems.
+        # Excludes tmpfs, devtmpfs and ramfs (systemd credentials, size 0): only real filesystems.
 
         - alert: NodeFilesystemSpaceWarning
           expr: |
             (
               1 - (
-                node_filesystem_avail_bytes{fstype!~"tmpfs|devtmpfs"}
-                / node_filesystem_size_bytes{fstype!~"tmpfs|devtmpfs"}
+                node_filesystem_avail_bytes{fstype!~"tmpfs|devtmpfs|ramfs"}
+                / node_filesystem_size_bytes{fstype!~"tmpfs|devtmpfs|ramfs"}
               )
             ) * 100 > {{ .Values.alerts.nodeFilesystemWarningPct }}
           for: 15m
@@ -205,8 +205,8 @@ spec:
           expr: |
             (
               1 - (
-                node_filesystem_avail_bytes{fstype!~"tmpfs|devtmpfs"}
-                / node_filesystem_size_bytes{fstype!~"tmpfs|devtmpfs"}
+                node_filesystem_avail_bytes{fstype!~"tmpfs|devtmpfs|ramfs"}
+                / node_filesystem_size_bytes{fstype!~"tmpfs|devtmpfs|ramfs"}
               )
             ) * 100 > {{ .Values.alerts.nodeFilesystemCriticalPct }}
           for: 5m

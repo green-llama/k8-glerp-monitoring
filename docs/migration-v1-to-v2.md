@@ -51,8 +51,7 @@ longhorn:
   namespace: longhorn-system
 directpv:
   namespace: directpv
-  podSelectorKey: "selector.directpv.min.io"
-  podSelectorValue: "<your-value>"
+  # podSelectorKey/podSelectorValue: needed up to 2.6.x; removed in 2.7.0 (pods found by port)
 customers:
   - name: "Acme Corp"
     slug: "acme"

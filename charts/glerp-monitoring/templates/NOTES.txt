@@ -126,12 +126,9 @@ Then set alertmanager.telegram.enabled=true and alertmanager.telegram.chatId in 
 OPTIONAL — Enable DirectPV physical drive capacity metrics (one-time)
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
-Step 1 — Get the DirectPV pod selector label (needed for directpv.podSelectorValue):
+The node-server pods are found by their "metrics" port; there is no pod selector to set.
 
-  kubectl get daemonset node-server -n {{ .Values.directpv.namespace }} \
-    -o jsonpath='{.spec.selector.matchLabels}' --request-timeout=5s
-
-Step 2 — Grant kube-state-metrics access to DirectPVDrive CRDs
+Step 1 — Grant kube-state-metrics access to DirectPVDrive CRDs
   (paste this block exactly as-is — EOF must be at the start of the line):
 
 kubectl apply -f - <<'EOF'
@@ -158,7 +155,7 @@ subjects:
     namespace: cattle-monitoring-system
 EOF
 
-Step 3 — Add customResourceState to rancher-monitoring via Rancher UI
+Step 2 — Add customResourceState to rancher-monitoring via Rancher UI
   (Apps → rancher-monitoring → Edit YAML, under kube-state-metrics):
 
   kube-state-metrics:
@@ -197,7 +194,7 @@ Step 3 — Add customResourceState to rancher-monitoring via Rancher UI
                     node: [metadata, labels, "directpv.min.io/node"]
                     drive: [metadata, labels, "directpv.min.io/drive-name"]
 
-Step 4 — Restart kube-state-metrics after the rancher-monitoring upgrade:
+Step 3 — Restart kube-state-metrics after the rancher-monitoring upgrade:
 
   kubectl rollout restart deployment/rancher-monitoring-kube-state-metrics \
     -n cattle-monitoring-system --request-timeout=5s

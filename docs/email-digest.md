@@ -70,7 +70,6 @@ This chart isn't installed there. Install only the email digest parts:
 for t in alertmanager-config prometheusrule-alerts-email-digest email-digest-rbac; do
   helm template glerp-monitoring charts/glerp-monitoring -s templates/$t.yaml \
     --set cluster.name=rancher --set namespace=cattle-monitoring-system \
-    --set directpv.podSelectorValue=unused \
     --set emailDigest.enabled=true --set emailDigest.velero=false --set emailDigest.rancherBackup=true \
     --set alertmanager.email.smarthost=SERVER:587 --set alertmanager.email.to=RECIPIENT \
     --set alertmanager.email.from=SENDER --set alertmanager.email.authUsername=SENDER   # SENDER = the app password's account

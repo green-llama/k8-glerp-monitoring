@@ -187,11 +187,8 @@ directpv:
   enabled: true
   # Namespace where DirectPV is deployed.
   namespace: directpv
-  # Pod selector for the node-server DaemonSet. Get it with:
-  #   kubectl get daemonset node-server -n directpv \
-  #     -o jsonpath='{.spec.selector.matchLabels}' --request-timeout=5s
-  podSelectorKey: "selector.directpv.min.io"
-  podSelectorValue: ""
+  # The node-server pods are found by their "metrics" port; no pod selector to set.
+  # (podSelectorKey/podSelectorValue were removed in 2.7.0 and are ignored if still set.)
   serviceMonitor:
     scrapeInterval: "60s"
     scrapeTimeout: "30s"
