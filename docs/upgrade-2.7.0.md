@@ -20,7 +20,7 @@ Each cluster's upgrade is a Change Management task (PROJ-0034), approved before 
 | **VictoriaMetrics resources** | Defaults raised: CPU limit 200m → 1, memory limit 256Mi → 1Gi, memory request 64Mi → 256Mi. At 256Mi its page cache was squeezed and queries took 2-9 s. The pod restarts once on upgrade. Values you set in `victoriaMetrics.resources` still win. |
 | **Longhorn client metrics dropped** | The Longhorn ServiceMonitor now drops `longhorn_rest_client_*` and `longhorn_workqueue_*` at scrape (`longhorn.serviceMonitor.dropMetrics`). On dev that is about 113k series: a quarter of Prometheus and 94 % of VictoriaMetrics. Nothing in this chart uses them. Old series age out of VictoriaMetrics with its retention. |
 
-Everything else in 2.7.0 is **off by default**: Karma, healthchecks.io, iDRAC SNMP, VictoriaLogs, vmalert log alerts, Vector, and the GLerp Issue link (`glerpIssue.baseUrl`).
+Everything else in 2.7.0 is **off by default**: Karma, healthchecks.io, iDRAC SNMP, VictoriaLogs, vmalert log alerts, Vector, and the GLerp Issue link (`glerpIssue.baseUrl`). Turning them on in production, step by step: [rollout-production.md](rollout-production.md).
 
 ## Before upgrading production
 
