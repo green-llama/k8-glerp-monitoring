@@ -10,8 +10,8 @@ metadata:
   name: {{ .Release.Name }}-harvester-alerts
   namespace: {{ .Values.namespace }}
   labels:
-    {{- include "glerp-monitoring.labels" . | nindent 4 }}
-    {{- include "glerp-monitoring.prometheusRuleLabels" . | nindent 4 }}
+    {{- include "glerp-monitoring-agent.labels" . | nindent 4 }}
+    {{- include "glerp-monitoring-agent.prometheusRuleLabels" . | nindent 4 }}
 spec:
   groups:
     - name: glerp.harvester
@@ -28,7 +28,7 @@ spec:
             alert_type: harvester
             cluster: {{ .Values.cluster.name | quote }}
           annotations:
-            {{- include "glerp-monitoring.issueLink" $ }}
+            {{- include "glerp-monitoring-agent.issueLink" $ }}
             summary: "Harvester host DOWN: {{ "{{" }} $labels.node {{ "}}" }}"
             description: >-
               Harvester host {{ "{{" }} $labels.node {{ "}}" }} has not been Ready for

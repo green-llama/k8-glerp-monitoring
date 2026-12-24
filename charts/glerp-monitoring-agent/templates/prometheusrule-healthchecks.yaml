@@ -9,8 +9,8 @@ metadata:
   name: {{ .Release.Name }}-healthchecks
   namespace: {{ .Values.namespace }}
   labels:
-    {{- include "glerp-monitoring.labels" . | nindent 4 }}
-    {{- include "glerp-monitoring.prometheusRuleLabels" . | nindent 4 }}
+    {{- include "glerp-monitoring-agent.labels" . | nindent 4 }}
+    {{- include "glerp-monitoring-agent.prometheusRuleLabels" . | nindent 4 }}
 spec:
   groups:
     - name: glerp.healthchecks

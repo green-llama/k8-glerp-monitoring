@@ -1,0 +1,122 @@
+# glerp-monitoring-agent: installed on every cluster (dev, production, Rancher management;
+# rendered and applied with kubectl on Harvester). See README.md.
+
+cluster:
+  # This cluster's name. Shown in alerts, Karma and the daily email.
+  name: ""
+
+# Namespace for this chart's objects (rules, monitors, Vector). Must exist.
+namespace: glerp-monitoring
+
+# Namespace of Rancher Monitoring's Prometheus. The alert forwarding Secret and the intake
+# client Secret for Prometheus live here.
+prometheusNamespace: cattle-monitoring-system
+
+# Labels Rancher Monitoring's Prometheus needs to pick up PrometheusRules and monitors.
+prometheusRuleLabels:
+  release: rancher-monitoring
+  app: kube-prometheus-stack
+
+# ── Alert thresholds ─────────────────────────────────────────────────────────
+alerts:
+  # Longhorn: % of space actually used on a node / on one disk. Harvester: 90 / 95.
+  longhornNodeWarningPct: 80
+  longhornNodeCriticalPct: 90
+  # How long a Longhorn volume may stay degraded before LonghornVolumeDegraded fires.
+  # Harvester's VM disks rebuild slowly: 2h there.
+  longhornVolumeDegradedFor: 1h
+  directpvDriveWarningPct: 80
+  nodeFilesystemWarningPct: 80
+  nodeFilesystemCriticalPct: 90
+
+# ── Scraping ─────────────────────────────────────────────────────────────────
+longhorn:
+  enabled: true              # false on Harvester (its add-on already scrapes Longhorn)
+  namespace: longhorn-system
+  serviceMonitor:
+    scrapeInterval: "60s"
+    scrapeTimeout: "30s"
+    # Longhorn's internal API-client and work-queue histograms: ~113k series on dev, used
+    # by nothing here. "" keeps everything.
+    dropMetrics: "longhorn_(rest_client|workqueue)_.*"
+directpv:
+  enabled: false             # true on clusters with DirectPV (dev, production)
+  namespace: directpv
+  serviceMonitor:
+    scrapeInterval: "60s"
+    scrapeTimeout: "30s"
+
+# ── Daily email checks (backups, stuck jobs, full volumes) ───────────────────
+# The rules run here; the email itself is sent by glerp-alerting-hub, which needs the same
+# schedule. docs/email-digest.md
+emailDigest:
+  enabled: true
+  schedule: "0 14 * * *"     # cron, UTC; must match glerp-alerting-hub's emailDigest.schedule
+  backupMaxAgeHours: 26
+  etcdMaxAgeHours: 8
+  volumeFullPct: 90
+  velero: true               # this cluster has Velero
+  rancherBackup: false       # true only on the Rancher management cluster
+
+# Always-firing HealthchecksPing: the hub pings this cluster's healthchecks.io check with it.
+healthchecks:
+  enabled: true
+
+# Harvester host rules (HarvesterHostDown). Only in the Harvester render.
+harvester:
+  enabled: false
+  hostDownMinutes: 5
+
+# Link on every alert that opens a new GLerp Issue. Empty = no link.
+glerpIssue:
+  baseUrl: ""                # https://greenllama.tech
+  issueType: "Infrastructure Alert"
+
+# ── Send this cluster's alerts to the central Alertmanager ───────────────────
+# Off on production (its Prometheus already uses the central Alertmanager). On the other
+# clusters, also add to Rancher Monitoring's values (README, "Alert forwarding"):
+#   prometheus.prometheusSpec.additionalAlertManagerConfigs: {name: glerp-alert-forwarding, key: alertmanagers.yaml}
+#   prometheus.prometheusSpec.secrets: [glerp-ingest-client]
+forwarding:
+  enabled: false
+  host: ingest.greenllama.tech
+  secretName: glerp-alert-forwarding
+
+# ── This cluster's intake password ───────────────────────────────────────────
+# Secret with keys username and password, used for alert forwarding, Harvester's remote
+# write and Vector. Made in prometheusNamespace (for Prometheus) and namespace (for Vector).
+ingestClient:
+  secretName: glerp-ingest-client
+  username: ""               # this cluster's sender name: dev, management or harvester
+  # With ESO: read from Vault. On dev the password is copied once from production's Vault
+  # into dev's (README). Without ESO (management, Harvester): create the Secret by hand.
+  eso:
+    enabled: false
+    store: vault-backend
+    key: secret/data/glerp-monitoring/ingest
+    property: ""             # default: ingestClient.username
+
+# ── Central logs: Vector (DaemonSet) ─────────────────────────────────────────
+# Needs hostPath mounts: the namespace must allow privileged pods. Customer application
+# logs are not collected. docs/logging.md
+vector:
+  enabled: false
+  image: timberio/vector:0.64.0-debian   # debian: has journalctl for the journald source
+  namespaces: [kube-system, cattle-system, cattle-monitoring-system, cattle-fleet-system, longhorn-system, velero, traefik-system, external-secrets, vault-system, cert-manager, istio-system, glerp-monitoring]
+  auditLog:
+    enabled: true
+    path: /var/lib/rancher/rke2/server/logs/audit.log   # present on control-plane nodes only
+  journald:
+    enabled: true
+    identifiers: [sshd, sudo, su]
+  sink:
+    # The two stores of glerp-alerting-hub. On production, in-cluster:
+    #   http://glerp-alerting-hub-vlogs.glerp-monitoring.svc:9428 (and -vlogs-audit)
+    # Elsewhere: https://<ingest host>/vlogs and https://<ingest host>/vlogs-audit
+    generalUrl: ""
+    auditUrl: ""
+    basicAuthSecret: ""      # elsewhere: the intake client Secret (ingestClient.secretName)
+  bufferBytes: 536870912     # 512 MiB on-disk buffer per node while the store is unreachable
+  resources:
+    requests: {cpu: 20m, memory: 64Mi}
+    limits: {memory: 512Mi}

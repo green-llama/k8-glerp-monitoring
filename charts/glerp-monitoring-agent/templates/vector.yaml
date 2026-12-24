@@ -12,14 +12,14 @@ metadata:
   name: {{ $name }}
   namespace: {{ .Values.namespace }}
   labels:
-    {{- include "glerp-monitoring.labels" . | nindent 4 }}
+    {{- include "glerp-monitoring-agent.labels" . | nindent 4 }}
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:
   name: {{ $name }}
   labels:
-    {{- include "glerp-monitoring.labels" . | nindent 4 }}
+    {{- include "glerp-monitoring-agent.labels" . | nindent 4 }}
 rules:
   # kubernetes_logs source: pod/namespace/node metadata only
   - apiGroups: [""]
@@ -31,7 +31,7 @@ kind: ClusterRoleBinding
 metadata:
   name: {{ $name }}
   labels:
-    {{- include "glerp-monitoring.labels" . | nindent 4 }}
+    {{- include "glerp-monitoring-agent.labels" . | nindent 4 }}
 roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: ClusterRole
@@ -47,10 +47,10 @@ metadata:
   name: {{ $name }}
   namespace: {{ .Values.namespace }}
   labels:
-    {{- include "glerp-monitoring.labels" . | nindent 4 }}
+    {{- include "glerp-monitoring-agent.labels" . | nindent 4 }}
 data:
   vector.yaml: |
-    {{- include "glerp-monitoring.vectorConfig" . | nindent 4 }}
+    {{- include "glerp-monitoring-agent.vectorConfig" . | nindent 4 }}
 ---
 apiVersion: apps/v1
 kind: DaemonSet
@@ -58,7 +58,7 @@ metadata:
   name: {{ $name }}
   namespace: {{ .Values.namespace }}
   labels:
-    {{- include "glerp-monitoring.labels" . | nindent 4 }}
+    {{- include "glerp-monitoring-agent.labels" . | nindent 4 }}
     app.kubernetes.io/component: vector
 spec:
   selector:
@@ -71,7 +71,7 @@ spec:
         app.kubernetes.io/name: vector
         app.kubernetes.io/instance: {{ .Release.Name }}
       annotations:
-        checksum/config: {{ include "glerp-monitoring.vectorConfig" . | sha256sum }}
+        checksum/config: {{ include "glerp-monitoring-agent.vectorConfig" . | sha256sum }}
     spec:
       serviceAccountName: {{ $name }}
       # Run on control-plane nodes too: that's where the API audit log is.

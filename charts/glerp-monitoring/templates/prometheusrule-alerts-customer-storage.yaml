@@ -1,0 +1,113 @@
+{{- if .Values.alerts.customerStorage }}
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: {{ .Release.Name }}-customer-storage-alerts
+  namespace: {{ .Values.namespace }}
+  labels:
+    {{- include "glerp-monitoring.labels" . | nindent 4 }}
+    {{- include "glerp-monitoring.prometheusRuleLabels" . | nindent 4 }}
+spec:
+  groups:
+    - name: glerp.storage.customers
+      interval: 60s
+      rules:
+        # ── Customer Longhorn allotment ────────────────────────────────────────
+        # Compares actual Longhorn usage per namespace against provisioned PVC
+        # capacity. label_replace aligns the claimnamespace label from usage
+        # metrics with the namespace label from provisioned metrics.
+
+        - alert: CustomerLonghornAllotmentHigh
+          expr: |
+            (
+              glerp:longhorn_namespace_usage_bytes
+              / on(claimnamespace) group_left()
+              label_replace(
+                sum by (namespace) (glerp:longhorn_namespace_provisioned_bytes),
+                "claimnamespace", "$1", "namespace", "(.+)"
+              )
+            ) * 100 > {{ .Values.alerts.customerLonghornWarningPct }}
+          for: 30m
+          labels:
+            severity: warning
+            alert_type: storage
+            cluster: {{ .Values.cluster.name | quote }}
+          annotations:
+            {{- include "glerp-monitoring.issueLink" $ }}
+            summary: >-
+              Namespace {{ "{{" }} $labels.claimnamespace {{ "}}" }} Longhorn usage
+              above {{ .Values.alerts.customerLonghornWarningPct }}%
+            description: >-
+              Namespace {{ "{{" }} $labels.claimnamespace {{ "}}" }} is using
+              {{ "{{" }} $value | printf "%.1f" {{ "}}" }}% of its provisioned
+              Longhorn storage (threshold: {{ .Values.alerts.customerLonghornWarningPct }}%).
+
+        - alert: CustomerLonghornAllotmentExceeded
+          expr: |
+            (
+              glerp:longhorn_namespace_usage_bytes
+              / on(claimnamespace) group_left()
+              label_replace(
+                sum by (namespace) (glerp:longhorn_namespace_provisioned_bytes),
+                "claimnamespace", "$1", "namespace", "(.+)"
+              )
+            ) * 100 > {{ .Values.alerts.customerLonghornCriticalPct }}
+          for: 15m
+          labels:
+            severity: critical
+            alert_type: storage
+            cluster: {{ .Values.cluster.name | quote }}
+          annotations:
+            {{- include "glerp-monitoring.issueLink" $ }}
+            summary: >-
+              CRITICAL: Namespace {{ "{{" }} $labels.claimnamespace {{ "}}" }} has
+              exceeded its Longhorn allotment
+            description: >-
+              Namespace {{ "{{" }} $labels.claimnamespace {{ "}}" }} is using
+              {{ "{{" }} $value | printf "%.1f" {{ "}}" }}% of its provisioned
+              Longhorn storage (threshold: {{ .Values.alerts.customerLonghornCriticalPct }}%).
+
+        # ── Customer MinIO usage ───────────────────────────────────────────────
+
+        - alert: CustomerMinIOUsageHigh
+          expr: |
+            (
+              minio_cluster_usage_total_bytes
+              / minio_cluster_capacity_usable_total_bytes
+            ) * 100 > {{ .Values.alerts.minioUsageWarningPct }}
+          for: 30m
+          labels:
+            severity: warning
+            alert_type: storage
+            cluster: {{ .Values.cluster.name | quote }}
+          annotations:
+            {{- include "glerp-monitoring.issueLink" $ }}
+            summary: >-
+              MinIO tenant in {{ "{{" }} $labels.namespace {{ "}}" }} above
+              {{ .Values.alerts.minioUsageWarningPct }}% capacity
+            description: >-
+              MinIO tenant in namespace {{ "{{" }} $labels.namespace {{ "}}" }}
+              is using {{ "{{" }} $value | printf "%.1f" {{ "}}" }}% of usable capacity
+              (threshold: {{ .Values.alerts.minioUsageWarningPct }}%).
+
+        - alert: CustomerMinIOUsageCritical
+          expr: |
+            (
+              minio_cluster_usage_total_bytes
+              / minio_cluster_capacity_usable_total_bytes
+            ) * 100 > {{ .Values.alerts.minioUsageCriticalPct }}
+          for: 15m
+          labels:
+            severity: critical
+            alert_type: storage
+            cluster: {{ .Values.cluster.name | quote }}
+          annotations:
+            {{- include "glerp-monitoring.issueLink" $ }}
+            summary: >-
+              CRITICAL: MinIO tenant in {{ "{{" }} $labels.namespace {{ "}}" }} above
+              {{ .Values.alerts.minioUsageCriticalPct }}% capacity
+            description: >-
+              MinIO tenant in namespace {{ "{{" }} $labels.namespace {{ "}}" }}
+              is using {{ "{{" }} $value | printf "%.1f" {{ "}}" }}% of usable capacity
+              (threshold: {{ .Values.alerts.minioUsageCriticalPct }}%).
+{{- end }}

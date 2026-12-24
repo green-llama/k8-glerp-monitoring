@@ -5,7 +5,7 @@ kind: ClusterRole
 metadata:
   name: {{ .Release.Name }}-backup-metrics
   labels:
-    {{- include "glerp-monitoring.labels" . | nindent 4 }}
+    {{- include "glerp-monitoring-agent.labels" . | nindent 4 }}
 rules:
   - apiGroups: ["k3s.cattle.io"]
     resources: ["etcdsnapshotfiles"]
@@ -25,7 +25,7 @@ kind: ClusterRoleBinding
 metadata:
   name: {{ .Release.Name }}-backup-metrics
   labels:
-    {{- include "glerp-monitoring.labels" . | nindent 4 }}
+    {{- include "glerp-monitoring-agent.labels" . | nindent 4 }}
 roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: ClusterRole

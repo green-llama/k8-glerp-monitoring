@@ -1,0 +1,33 @@
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: {{ .Release.Name }}-customer-quota-recording
+  namespace: {{ .Values.namespace }}
+  labels:
+    {{- include "glerp-monitoring.labels" . | nindent 4 }}
+    {{- include "glerp-monitoring.prometheusRuleLabels" . | nindent 4 }}
+spec:
+  groups:
+    # ── Longhorn per-customer soft-cap quota metrics ───────────────────────────
+    # Generated from the customers list in values.yaml.
+    # Only emitted for customers with an explicit quotaGi.longhorn value set.
+    # Customers without a soft cap use auto-detected PVC capacity for alerting.
+    - name: glerp.storage.quotas
+      interval: 60s
+      rules:
+        # Sentinel — ensures this group always has at least one rule so the
+        # PrometheusRule is accepted even when no customers have explicit quotas.
+        - record: glerp:storage_quota_configured
+          expr: vector(1)
+        {{- range .Values.customers }}
+        {{- if and .quotaGi .quotaGi.longhorn }}
+        - record: glerp:storage_quota_gi
+          expr: vector({{ .quotaGi.longhorn }})
+          labels:
+            namespace: {{ .namespace | quote }}
+            storage_type: longhorn
+            customer_name: {{ .name | quote }}
+            customer_slug: {{ .slug | quote }}
+        {{- end }}
+        {{- end }}
+

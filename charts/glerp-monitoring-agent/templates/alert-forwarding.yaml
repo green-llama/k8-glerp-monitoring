@@ -1,0 +1,34 @@
+{{- if .Values.forwarding.enabled }}
+{{- $user := required "ingestClient.username is required for alert forwarding" .Values.ingestClient.username }}
+{{- /*
+Prometheus alertmanager_config for Rancher Monitoring's additionalAlertManagerConfigs: send
+this cluster's alerts to the central Alertmanager through the intake route
+(POST https://<host>/alertmanager/api/v2/alerts, basic auth). The password is read from the
+intake client Secret, which Prometheus mounts at /etc/prometheus/secrets/<name>/ when it is
+listed in prometheusSpec.secrets. Alerts without a cluster label get this cluster's name.
+*/}}
+apiVersion: v1
+kind: Secret
+metadata:
+  name: {{ .Values.forwarding.secretName }}
+  namespace: {{ .Values.prometheusNamespace }}
+  labels:
+    {{- include "glerp-monitoring-agent.labels" . | nindent 4 }}
+type: Opaque
+stringData:
+  alertmanagers.yaml: |
+    - scheme: https
+      path_prefix: /alertmanager
+      api_version: v2
+      timeout: 10s
+      basic_auth:
+        username: {{ $user | quote }}
+        password_file: /etc/prometheus/secrets/{{ .Values.ingestClient.secretName }}/password
+      static_configs:
+        - targets: [{{ printf "%s:443" .Values.forwarding.host | quote }}]
+      alert_relabel_configs:
+        - source_labels: [cluster]
+          regex: ""
+          target_label: cluster
+          replacement: {{ required "cluster.name is required" .Values.cluster.name | quote }}
+{{- end }}

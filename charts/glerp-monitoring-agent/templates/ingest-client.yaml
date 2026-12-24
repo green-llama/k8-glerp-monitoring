@@ -1,0 +1,29 @@
+{{- if .Values.ingestClient.eso.enabled }}
+{{- $user := required "ingestClient.username is required" .Values.ingestClient.username }}
+{{- $prop := .Values.ingestClient.eso.property | default $user }}
+{{- /* This cluster's intake password from Vault, in both namespaces that need it. */}}
+{{- range $ns := uniq (list $.Values.prometheusNamespace $.Values.namespace) }}
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: {{ $.Values.ingestClient.secretName }}
+  namespace: {{ $ns }}
+  labels:
+    {{- include "glerp-monitoring-agent.labels" $ | nindent 4 }}
+spec:
+  refreshInterval: 1h
+  secretStoreRef: {kind: ClusterSecretStore, name: {{ $.Values.ingestClient.eso.store }}}
+  target:
+    name: {{ $.Values.ingestClient.secretName }}
+    creationPolicy: Owner
+    template:
+      engineVersion: v2
+      data:
+        username: {{ $user | quote }}
+        password: "{{ `{{ .password }}` }}"
+  data:
+    - secretKey: password
+      remoteRef: {key: {{ $.Values.ingestClient.eso.key | quote }}, property: {{ $prop | quote }}}
+{{- end }}
+{{- end }}

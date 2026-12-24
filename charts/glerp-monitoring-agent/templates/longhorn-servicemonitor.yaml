@@ -5,8 +5,8 @@ metadata:
   name: {{ .Release.Name }}-longhorn
   namespace: {{ .Values.namespace }}
   labels:
-    {{- include "glerp-monitoring.labels" . | nindent 4 }}
-    {{- include "glerp-monitoring.prometheusRuleLabels" . | nindent 4 }}
+    {{- include "glerp-monitoring-agent.labels" . | nindent 4 }}
+    {{- include "glerp-monitoring-agent.prometheusRuleLabels" . | nindent 4 }}
 spec:
   namespaceSelector:
     matchNames:

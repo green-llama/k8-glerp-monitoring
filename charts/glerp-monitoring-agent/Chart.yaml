@@ -1,0 +1,15 @@
+# https://green-llama.github.io/helm-charts/
+apiVersion: v2
+name: glerp-monitoring-agent
+description: >
+  The monitoring pieces every GLerp cluster runs: storage, node disk, Longhorn, DirectPV,
+  backup and Harvester alert rules for the cluster's own Prometheus, the recording rules the
+  GLerp dashboards read, Vector for central logs, and the settings that send this cluster's
+  alerts to the central Alertmanager (glerp-alerting-hub on production).
+type: application
+version: 1.0.0
+appVersion: "1.0.0"
+keywords: [monitoring, alerting, prometheus, longhorn, vector]
+home: https://github.com/green-llama/k8-glerp-monitoring
+maintainers:
+  - name: Green Llama
