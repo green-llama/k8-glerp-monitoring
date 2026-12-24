@@ -27,6 +27,8 @@ annotations:
       description: "New alerts: LonghornVolumeFaulted (critical), LonghornVolumeDegraded (warning, after alerts.longhornVolumeDegradedFor), LonghornDiskStorageHigh/Critical (per disk, on nodes with more than one Longhorn disk), NodeFilesystemMetricsMissing (node-exporter reports no disk metrics)"
     - kind: added
       description: "Optional link on every alert that opens a prefilled GLerp Issue (glerpIssue.baseUrl)"
+    - kind: added
+      description: "New dashboard GLerp Storage — Disks: actual use per Longhorn disk now and over 90 days, and allocated versus used per host, for this cluster and Harvester (recording rules glerp:longhorn_disk_*, glerp:longhorn_node_scheduled_bytes)"
     - kind: changed
       description: "Telegram and Slack are for outages only: just rules labelled page: telegram (site down, internet down, Harvester host down, hardware critical). Other critical alerts go by email and Karma"
     - kind: changed
@@ -36,7 +38,6 @@ annotations:
     - kind: fixed
       description: "DirectPV volume usage is scraped again: the PodMonitor finds pods by their metrics port, not a per-install label value (directpv.podSelectorKey/Value are ignored)"
     - kind: fixed
-      description: "New dashboard GLerp Storage — Disks: actual use per Longhorn disk now and over 90 days, and allocated versus used per host, for this cluster and Harvester (recording rules glerp:longhorn_disk_*, glerp:longhorn_node_scheduled_bytes)"
       description: "Node filesystem rules also ignore ramfs mounts"
 keywords:
   - monitoring
