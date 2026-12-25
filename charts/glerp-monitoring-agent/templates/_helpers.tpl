@@ -141,9 +141,17 @@ secret:
     type: directory
     path: /etc/vector-secret
 {{- end }}
+{{- /* Namespaces whose pods are watched: those it keeps, plus cattle-system for Rancher's audit
+sidecar. A sender with no general store watches cattle-system alone. */ -}}
+{{- $watched := list "cattle-system" -}}
+{{- if $general }}{{ $watched = uniq (concat $v.namespaces (list "cattle-system")) }}{{ end }}
 sources:
   src_k8s:
     type: kubernetes_logs   # node name: VECTOR_SELF_NODE_NAME (the source's default)
+    # Only pods in these namespaces: other namespaces' log files (client applications) are
+    # never opened, rather than read and dropped. It also keeps the first start, which reads
+    # every existing log of the watched pods, within the memory limit.
+    extra_namespace_label_selector: {{ printf "kubernetes.io/metadata.name in (%s)" (join "," $watched) | quote }}
   {{- if $v.auditLog.enabled }}
   src_audit:
     type: file

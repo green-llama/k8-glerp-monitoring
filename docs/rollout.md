@@ -157,6 +157,8 @@ On dev, 1.2 and 1.3 ran on rc.2 (2026-12-25). In rc.2 the routes of Karma and th
 
 On rc.3, Vector crashed on every node: SELinux (enforcing) refused `container_t` any `create` in its checkpoint directory on the node (`/var/lib/vector`, labelled `container_var_lib_t`). From agent rc.4, Vector runs with the SELinux type `spc_t`, as node-exporter does (owner-approved 2026-12-25, for dev and production).
 
+On rc.4, Vector ran, but its first start on the four worker nodes was OOM-killed once at 512Mi. With no checkpoints yet, it read every existing pod log on the node, client pods included, before dropping what it doesn't keep. From agent rc.5, Vector watches only the pods in `vector.namespaces` (it never opens other namespaces' log files), and its memory limit is 1Gi.
+
 ### 1.1 Grafana basic sign-in (Rancher Monitoring)
 
 1. In Rancher, on the dev cluster: Apps, Installed Apps, `rancher-monitoring`, Upgrade (same version), Edit YAML.
@@ -179,9 +181,9 @@ kubectl -n cattle-monitoring-system get cm rancher-monitoring-grafana --request-
 
 Back-out: set it back to `false`.
 
-### 1.2 Install glerp-monitoring-agent 1.0.0-rc.4
+### 1.2 Install glerp-monitoring-agent 1.0.0-rc.5
 
-In Rancher, on the dev cluster: Apps, Charts, `glerp-monitoring-agent`, version `1.0.0-rc.4`, namespace `glerp-monitoring`, name `glerp-monitoring-agent`. Values:
+In Rancher, on the dev cluster: Apps, Charts, `glerp-monitoring-agent`, version `1.0.0-rc.5`, namespace `glerp-monitoring`, name `glerp-monitoring-agent`. Values:
 
 ```yaml
 cluster:

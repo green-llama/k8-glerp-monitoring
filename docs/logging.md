@@ -20,7 +20,7 @@ Vector adds a `cluster` field to every event, from the agent's `cluster.name`. T
 VictoriaLogs has one retention period per instance, which is why there are two stores. Each store also deletes its oldest data before its volume is 85 % full (`victoriaLogs.maxDiskUsagePercent`), whatever the retention.
 
 **Not collected:**
-- Customer site logs. Pods in customer namespaces are dropped at the collector, and Vector's unit tests check this.
+- Customer site logs. Vector watches only the pods in `vector.namespaces` (plus `cattle-system`, for Rancher's audit log), so it never opens the log files of customer namespaces. A filter after it drops them too, and Vector's unit tests check that filter.
 - Request and response bodies from the audit log. Vector keeps the metadata only: who, what verb, which object, result code. It deletes `requestObject` and `responseObject` before sending, so Secret and ConfigMap contents never reach the store. This holds whatever level the cluster's audit policy logs at, and a unit test checks it.
 - Request and response bodies and headers from Rancher's audit log (management cluster only, if it ever sends). Vector keeps an allow-list of metadata fields and drops everything else. A unit test checks this too.
 - Rancher's `pushprox-client` lines (`vector.excludeContainers`): a line per scrape, nothing worth keeping.

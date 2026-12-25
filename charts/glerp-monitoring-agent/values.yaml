@@ -149,4 +149,6 @@ vector:
   bufferBytes: 536870912     # 512 MiB on-disk buffer per node while the store is unreachable
   resources:
     requests: {cpu: 20m, memory: 64Mi}
-    limits: {memory: 512Mi}
+    # 1Gi: the first start (no checkpoints yet) reads every existing log of the watched pods.
+    # At 512Mi, dev's worker nodes were OOM-killed once on that first start (2026-12-25).
+    limits: {memory: 1Gi}
