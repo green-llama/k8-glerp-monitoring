@@ -52,7 +52,7 @@ Every rule sets `alert_type` and `cluster` (from `cluster.name`), so the routes 
 
 | What | Goes to |
 |---|---|
-| every GLerp alert (`alert_type` set) | email; critical repeats every 2 h, warning every 4 h, info weekly |
+| every GLerp alert (`alert_type` set) | email; critical repeats every 2 h, warning every 4 h, info every 5 days |
 | outages (rules labelled `page: telegram`) | also Telegram, and Slack if enabled: a short message with the alert, site or server, cluster, start time, and the Karma link (`alertmanager.consoleUrl`) |
 | the daily email (`alert_type: emaildigest`) | one email at `emailDigest.schedule`, listing everything open |
 | the weekly check (`alert_type: heartbeat`) | one email on `emailDigest.heartbeatDay`: alerting works |

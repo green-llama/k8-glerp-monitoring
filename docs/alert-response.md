@@ -11,7 +11,7 @@ Each cluster's own Alertmanager sends its notifications (glerp-monitoring-agent'
 | **Outage** (rule labelled `page: telegram`: site down, internet down, Harvester host down, server hardware critical) | yes, repeats every 2 h while open | yes | yes |
 | Our rules, severity `critical` | – | yes, repeats every 2 h | yes |
 | Our rules, severity `warning` | – | yes, repeats every 4 h | yes |
-| Our rules, severity `info` | – | yes, at most once a week | yes |
+| Our rules, severity `info` | – | yes, at most every 5 days | yes |
 | Backup and daily-check rules (`alert_type: emaildigest`) | – | one email a day listing everything open | yes |
 | Rancher's built-in Kubernetes alerts (no `alert_type` label) | – | – | yes |
 | "Alerting works" heartbeat | – | weekly email | hidden by default |

@@ -58,7 +58,7 @@ After a week, check how full each volume is (Grafana, Disks dashboard, or `kubec
 |---|---|---|---|
 | SSHLoginFailuresHigh | ≥ `sshFailuresPer5m` (10) failed SSH logins on one host | 5 min | warning: email + Karma |
 | SSHRootLogin | an accepted SSH login as root | 5 min | warning: email + Karma |
-| SecretsOrPermissionsChangedByPerson | a person (not a `system:` account) created, changed or deleted a Secret, Role, RoleBinding, ClusterRole or ClusterRoleBinding | 15 min | info: one email (repeats weekly at most) + Karma |
+| SecretsOrPermissionsChangedByPerson | a person (not a `system:` account) created, changed or deleted a Secret, Role, RoleBinding, ClusterRole or ClusterRoleBinding | 15 min | info: one email (repeats every 5 days at most) + Karma |
 
 The labels are plain (`host`, `user`, `verb`, `resource`, `namespace`, `cluster`), so Karma filters and silences work on them. Add your own rules under `victoriaLogs.alerts.rules`. They are vmalert groups with `type: vlogs` and LogsQL queries ending in `| stats …`, grouped by `cluster`.
 

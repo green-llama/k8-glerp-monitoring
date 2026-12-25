@@ -120,11 +120,12 @@ The daily email checks are left out (`emailDigest.enabled=false`): they are abou
    - Harvester's Alertmanager status lists the agent's routes (`glerp-monitoring-agent`), and the operator logs no error for them.
    - On Harvester's Prometheus (port-forward 9090), the glerp rules load with no errors.
    - healthchecks.io's "harvester" check turns green within 10 minutes.
-   - A test alert in Harvester's Alertmanager arrives by email, marked `[GLerp harvester]`:
+   - A test alert in Harvester's Alertmanager arrives by email, marked `[GLerp harvester]`. Post it to Alertmanager's API through a short port-forward; Rancher's newer Alertmanager images have no `amtool`:
      ```bash
-     kubectl --kubeconfig <harvester kubeconfig> -n cattle-monitoring-system exec alertmanager-rancher-monitoring-alertmanager-0 -c alertmanager -- \
-       amtool alert add --alertmanager.url=http://localhost:9093 alertname=HarvesterTestAlert alert_type=harvester severity=warning cluster=harvester \
-       --annotation=summary="Test alert from the Harvester rollout"
+     kubectl --kubeconfig <harvester kubeconfig> -n cattle-monitoring-system port-forward svc/rancher-monitoring-alertmanager 19093:9093 --request-timeout=20s >/dev/null 2>&1 & PF=$!; sleep 3
+     curl -sS -o /dev/null -w '%{http_code}\n' -X POST -H 'Content-Type: application/json' http://127.0.0.1:19093/api/v2/alerts \
+       -d '[{"labels":{"alertname":"HarvesterTestAlert","alert_type":"harvester","severity":"warning","cluster":"harvester"},"annotations":{"summary":"Test alert from the Harvester rollout"}}]'
+     kill $PF
      ```
      It resolves on its own after 5 minutes. This, and silencing `HealthchecksPing` for 20 minutes to see healthchecks.io report "harvester" down and back, is the evidence for poc75rfvtn.
 

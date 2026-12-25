@@ -181,15 +181,16 @@ Check:
 
 ```bash
 kubectl -n cattle-monitoring-system get externalsecret,pushsecret,alertmanagerconfig --request-timeout=10s
-kubectl -n cattle-monitoring-system logs deploy/rancher-monitoring-operator --since=10m --request-timeout=10s | grep -i alertmanagerconfig | tail -5
-kubectl -n glerp-monitoring get pods -l app.kubernetes.io/instance=glerp-monitoring-agent --request-timeout=10s
-kubectl -n cattle-monitoring-system exec alertmanager-rancher-monitoring-alertmanager-0 -c alertmanager --request-timeout=20s -- amtool config show --alertmanager.url=http://localhost:9093 | grep -E '^- name: cattle-monitoring-system/glerp-monitoring'
+kubectl -n glerp-monitoring get ds,pods -l app.kubernetes.io/instance=glerp-monitoring-agent --request-timeout=10s
+kubectl get --raw /api/v1/namespaces/cattle-monitoring-system/services/http:rancher-monitoring-alertmanager:9093/proxy/api/v2/status --request-timeout=20s \
+  | sed 's/\\n/\n/g' | awk '/^receivers:/{r=1;next} /^[a-z_]+:/{r=0} r && /^- name: cattle-monitoring-system\/glerp-monitoring/'
 ```
 
 - The ExternalSecrets show `SecretSynced` and the PushSecrets `Synced`, within a minute. This also proves the Vault policies: the PushSecrets need the write role, the ExternalSecrets the read role.
-- Two AlertmanagerConfigs are listed: 2.x's `glerp-monitoring` and the agent's `glerp-monitoring-agent`. The operator logs no error for the agent's.
-- Alertmanager's loaded receivers include the agent's: `cattle-monitoring-system/glerp-monitoring-agent/email-alerts`, `email-digest` and `messaging-critical` (with Telegram on), next to 2.x's. The operator leaves out an AlertmanagerConfig whose Secrets are missing, so this is the proof the agent's delivery works.
-- A Vector pod runs on every node.
+- Two AlertmanagerConfigs are listed: 2.x's `glerp-monitoring` and the agent's `glerp-monitoring-agent`.
+- The last command lists the receivers in the configuration Alertmanager has loaded, read through the Kubernetes API. Rancher's Alertmanager image (`rancher/appco-alertmanager`) has no `amtool`. The API shows secret values as `<secret>`. The list includes the agent's `cattle-monitoring-system/glerp-monitoring-agent/email-alerts`, `email-digest` and `messaging-critical` (with Telegram on), next to 2.x's. The operator leaves out an AlertmanagerConfig whose Secrets are missing, so this is the proof that the agent's delivery works.
+- If the agent's receivers are missing: `kubectl -n cattle-monitoring-system get events --field-selector involvedObject.name=glerp-monitoring-agent --request-timeout=10s`. One rejection right at install, `secret "glerp-alerting-smtp" not found`, is normal. The operator reads the AlertmanagerConfig before ESO has made the Secret, and accepts it once the Secret exists (on dev, 30 seconds later).
+- The Vector DaemonSet has a pod Running on every node. If no DaemonSet is listed, `vector.enabled` is still false in the agent's values. Upgrade the agent and set it to true, with the two `sink` URLs, in the existing `vector:` block.
 - Each alert may be emailed twice until step 1.3.
 
 Back-out: uninstall the agent (Apps, Installed Apps, `glerp-monitoring-agent`, Delete). Vault keeps the imported values.
@@ -224,9 +225,11 @@ Check:
 ```bash
 kubectl -n cattle-monitoring-system get alertmanagerconfig,externalsecret --request-timeout=10s
 kubectl -n glerp-monitoring get externalsecret,pods,pvc --request-timeout=10s
+kubectl get --raw /api/v1/namespaces/cattle-monitoring-system/services/http:rancher-monitoring-alertmanager:9093/proxy/api/v2/status --request-timeout=20s \
+  | sed 's/\\n/\n/g' | awk '/^receivers:/{r=1;next} /^[a-z_]+:/{r=0} r && /^- name: cattle-monitoring-system\/glerp-monitoring/'
 ```
 
-- Only the agent's AlertmanagerConfig is left.
+- Only the agent's AlertmanagerConfig is left, and only its receivers (`cattle-monitoring-system/glerp-monitoring-agent/...`) are loaded.
 - `glerp-monitoring-maintenance-admin-grafana` shows `SecretSynced` in both namespaces. That is Maintenance Admin's Grafana token, made by ESO.
 - `glerp-monitoring-vlogs-0`, `glerp-monitoring-vlogs-audit-0`, `glerp-monitoring-karma-*` and `glerp-monitoring-vmalert-logs-*` are Running.
 - `data-glerp-monitoring-vlogs-0` and `data-glerp-monitoring-vlogs-audit-0` are Bound on `longhorn-crypto-mariadb-rwo`.
@@ -239,17 +242,19 @@ The two log volumes stay until their PVCs are deleted.
 
 ### 1.4 Check it works (dev)
 
-1. **Email.** Send a test alert into dev's Alertmanager:
+1. **Email.** Send a test alert into dev's Alertmanager. The image has no `amtool`, so post it to Alertmanager's API through a short port-forward:
 
    ```bash
-   kubectl -n cattle-monitoring-system exec alertmanager-rancher-monitoring-alertmanager-0 -c alertmanager --request-timeout=20s -- \
-     amtool alert add --alertmanager.url=http://localhost:9093 alertname=RolloutTest alert_type=test severity=warning cluster=<cluster.name> \
-     --annotation=summary="3.0 rollout test" --annotation=description="Ignore: checking email after the 3.0 upgrade"
+   kubectl -n cattle-monitoring-system port-forward svc/rancher-monitoring-alertmanager 19093:9093 --request-timeout=20s >/dev/null 2>&1 & PF=$!; sleep 3
+   curl -sS -o /dev/null -w '%{http_code}\n' -X POST -H 'Content-Type: application/json' http://127.0.0.1:19093/api/v2/alerts \
+     -d '[{"labels":{"alertname":"RolloutTest","alert_type":"test","severity":"warning","cluster":"<cluster.name>"},"annotations":{"summary":"3.0 rollout test","description":"Ignore: checking email after the 3.0 upgrade"}}]'
+   kill $PF
    ```
 
-   - It reaches the address in the agent's values within a minute, with the subject `[GLerp <cluster.name>] RolloutTest`.
+   - It prints `200`. (`kubectl create --raw` can't do this: it sends no JSON content type, and Alertmanager answers 415.)
+   - The alert reaches the address in the agent's values within a minute, with the subject `[GLerp <cluster.name>] RolloutTest`.
    - It resolves by itself after 5 minutes.
-   - To test Telegram, run the same with `page=telegram severity=critical`. That sends to the group, so only on purpose.
+   - To test Telegram, run the same with `"severity":"critical","page":"telegram"` in the labels. That sends to the group, so only on purpose.
 2. **Karma.** Open `https://alerts.dev.greenllama.tech:10443`.
    - After the Google sign-in you see RolloutTest and dev's open alerts.
    - Silence RolloutTest for 5 minutes: the silence names you as its author. Then expire it.

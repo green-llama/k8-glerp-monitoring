@@ -72,10 +72,12 @@ spec:
           - {name: severity, value: warning}
         receiver: email-alerts
         repeatInterval: 4h
+      # 120h, not a week: Alertmanager keeps its notification log 120 h (Rancher's default
+      # retention), so a longer repeat isn't honoured, and it logs a warning on every reload.
       - matchers:
           - {name: severity, value: info}
         receiver: email-alerts
-        repeatInterval: 168h
+        repeatInterval: 120h
 
   {{- if .Values.emailDigest.enabled }}
   {{- $times := include "glerp-monitoring-agent.emailDigestTimes" . | fromYaml }}
