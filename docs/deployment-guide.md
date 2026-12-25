@@ -2,11 +2,9 @@
 
 Deploy the site monitoring stack via the **Rancher GUI** — no `kubectl` or `helm` CLI required after initial setup.
 
-Since 3.0, alerting is in two companion charts, installed beside this one:
-- **glerp-monitoring-agent**, on every cluster: storage, backup and node alert rules, and sending alerts to production. See its [README](../charts/glerp-monitoring-agent/README.md).
-- **glerp-alerting-hub**, on production only: email, Telegram, Karma and healthchecks.io for every cluster. See its [README](../charts/glerp-alerting-hub/README.md).
+Since 3.0, alert rules and alert delivery are in a companion chart, installed beside this one on every cluster: **glerp-monitoring-agent** (storage, backup and node alert rules; email, Telegram for outages, the daily email and healthchecks.io through the cluster's own Alertmanager; Vector). See its [README](../charts/glerp-monitoring-agent/README.md). Each cluster routes its own alerts and keeps its own logs.
 
-Upgrading from 2.x: [upgrade-3.0.0.md](upgrade-3.0.0.md).
+Upgrading from 2.x: [upgrade-3.0.0.md](upgrade-3.0.0.md). Rollout: [rollout.md](rollout.md).
 
 ---
 
@@ -15,7 +13,7 @@ Upgrading from 2.x: [upgrade-3.0.0.md](upgrade-3.0.0.md).
 One Helm chart (`glerp-monitoring`) installs:
 - **Blackbox Exporter** — runs HTTP probes against your GLerp sites and internet targets
 - **Prometheus scrape config** — auto-discovers GLerp sites by Service labels (no per-site config files)
-- **Alert rules** — site down (2 min), degraded login page (5 min), ISP lost (2 min). glerp-alerting-hub delivers them, with ISP-aware suppression.
+- **Alert rules** — site down (2 min), degraded login page (5 min), ISP lost (2 min). glerp-monitoring-agent's routes deliver them, with ISP-aware suppression.
 - **4 Grafana dashboards** — imported automatically (Uptime Overview, SLA Compliance, Internet Connectivity, Customer SLA Report)
 - **VictoriaMetrics** — single-node long-term storage for probe metrics (90-day retention for accurate SLA reporting)
 
@@ -30,8 +28,8 @@ One Helm chart (`glerp-monitoring`) installs:
 | RKE2 cluster | With Rancher UI access |
 | Rancher Monitoring | Already installed (`cattle-monitoring-system` namespace) |
 | Rancher cluster-owner or project-owner role | To install apps and edit monitoring config |
-| glerp-monitoring-agent on this cluster, glerp-alerting-hub on production | Alert rules for storage and backups, and alert delivery (their READMEs) |
-| External Secrets Operator | Makes Maintenance Admin's Grafana token (optional part) |
+| glerp-monitoring-agent on this cluster | Alert rules for storage and backups, and alert delivery (its README) |
+| External Secrets Operator | Makes Maintenance Admin's Grafana token, and any generated password (optional parts) |
 
 ---
 
@@ -41,14 +39,14 @@ The chart doesn't create its namespace, so `helm uninstall` never deletes it or 
 volume in it. Create it once per cluster: Rancher UI → Cluster → Projects/Namespaces → Create
 Namespace → `glerp-monitoring`, or `kubectl create namespace glerp-monitoring`.
 
-No SMTP secret is needed here any more: email is sent by glerp-alerting-hub on production.
+No SMTP secret is needed here any more: email is sent by glerp-monitoring-agent's routes, with the password in the cluster's Vault.
 
 ---
 
 ## Step 2 — Add the Chart Repository to Rancher
 
 This tells Rancher where to find the Green Llama Helm charts (`glerp-monitoring`,
-`glerp-monitoring-agent`, `glerp-alerting-hub`). Skip it if the cluster already lists the repository.
+`glerp-monitoring-agent`). Skip it if the cluster already lists the repository.
 
 1. In Rancher, go to **Apps → Repositories → Create**
 2. Fill in:
@@ -253,8 +251,8 @@ The Maintenance Admin is a lightweight browser form that lets you define, view, 
 
 Nothing is typed in by hand since 3.0:
 - **Sign-in** is the Google sign-in in front of the page (`google-mfa`). The form takes the user from the `X-Forwarded-User` header it sets, and each window records who scheduled it. A NetworkPolicy lets only Traefik reach the pod, so nobody inside the cluster can send that header.
-- **The Grafana token** is made by ESO's Grafana generator: the service account `glerp-maintenance-admin` (Editor), using Grafana's admin login from Rancher's Secret.
-- **Silences** go to the Alertmanager that delivers the cluster's alerts, limited to this cluster.
+- **The Grafana token** is made by ESO's Grafana generator: the service account `glerp-maintenance-admin` (Editor), using Grafana's admin login from Rancher Monitoring's Secret `grafana-admin`. Rancher's Grafana must accept that login on its API: set `grafana.grafana.ini.auth.basic.enabled: true` in Rancher Monitoring's values first.
+- **Silences** go to this cluster's Alertmanager, limited to this cluster.
 
 ### Step A — Enable in Helm values
 
@@ -265,9 +263,6 @@ maintenanceAdmin:
   enabled: true
   hostname: "maintenance.greenllama.tech"     # DNS name reachable from admin's browser
   externalDnsTarget: ""                       # cluster ingress point for external-dns, or empty to make the record by hand
-  # Clusters other than production send silences to production's Alertmanager:
-  # alertmanagerUrl: https://ingest.greenllama.tech/alertmanager
-  # alertmanagerAuthSecret: glerp-ingest-client
 ```
 
 The defaults cover the rest: `auth.mode: header`, the NetworkPolicy, Grafana's admin Secret, the TLS Secret and the `google-mfa` middleware in `traefik-system`. If Traefik runs with host networking, set `maintenanceAdmin.networkPolicy.from` to the node addresses (an `ipBlock`).
@@ -356,5 +351,7 @@ charts/glerp-monitoring/
     └── maintenance-admin.yaml         ← optional maintenance window admin (Deployment+Service+IngressRoute)
 ```
 
-Alert delivery (email, Telegram, Karma, healthchecks.io) is in `charts/glerp-alerting-hub/`; storage,
-backup and node rules are in `charts/glerp-monitoring-agent/`.
+Karma, the log stores, the log search page, log alerts, the log intake and iDRAC alerts are also in
+this chart (`karma.yaml`, `victorialogs*.yaml`, `vmalert-logs.yaml`, `ingest.yaml`, `snmp-exporter.yaml`).
+Alert delivery (email, Telegram, healthchecks.io) and the storage, backup and node rules are in
+`charts/glerp-monitoring-agent/`.

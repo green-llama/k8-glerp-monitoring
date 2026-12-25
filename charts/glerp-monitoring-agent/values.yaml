@@ -8,8 +8,8 @@ cluster:
 # Namespace for this chart's objects (rules, monitors, Vector). Must exist.
 namespace: glerp-monitoring
 
-# Namespace of Rancher Monitoring's Prometheus. The alert forwarding Secret and the intake
-# client Secret for Prometheus live here.
+# Namespace of Rancher Monitoring (Prometheus and Alertmanager). This cluster's
+# AlertmanagerConfig and its receiver Secrets go here.
 prometheusNamespace: cattle-monitoring-system
 
 # Labels Rancher Monitoring's Prometheus needs to pick up PrometheusRules and monitors.
@@ -46,21 +46,26 @@ directpv:
     scrapeInterval: "60s"
     scrapeTimeout: "30s"
 
-# ── Daily email checks (backups, stuck jobs, full volumes) ───────────────────
-# The rules run here; the email itself is sent by glerp-alerting-hub, which needs the same
-# schedule. docs/email-digest.md
+# ── Daily email (backups, stuck jobs, full volumes) ──────────────────────────
+# The checks and the email both come from this chart, one email per cluster. docs/email-digest.md
 emailDigest:
   enabled: true
-  schedule: "0 14 * * *"     # cron, UTC; must match glerp-alerting-hub's emailDigest.schedule
+  schedule: "0 14 * * *"     # cron, UTC
+  heartbeatDay: monday       # weekly "alerting works" email
   backupMaxAgeHours: 26
   etcdMaxAgeHours: 8
   volumeFullPct: 90
   velero: true               # this cluster has Velero
   rancherBackup: false       # true only on the Rancher management cluster
 
-# Always-firing HealthchecksPing: the hub pings this cluster's healthchecks.io check with it.
+# ── Dead-man switch: healthchecks.io ─────────────────────────────────────────
+# The always-firing HealthchecksPing pings this cluster's own healthchecks.io check every
+# pingEvery. If Prometheus, Alertmanager or the cluster stops, the check goes red and
+# healthchecks.io tells the team by itself. The ping URL: <eso.path>/healthchecks, property url
+# (or the Secret glerp-healthchecks-ping, key url, without ESO).
 healthchecks:
-  enabled: true
+  enabled: false
+  pingEvery: 5m              # the check's period; grace about twice that
 
 # Harvester host rules (HarvesterHostDown). Only in the Harvester render.
 harvester:
@@ -72,31 +77,51 @@ glerpIssue:
   baseUrl: ""                # https://greenllama.tech
   issueType: "Infrastructure Alert"
 
-# ── Send this cluster's alerts to the central Alertmanager ───────────────────
-# Off on production (its Prometheus already uses the central Alertmanager). On the other
-# clusters, also add to Rancher Monitoring's values (README, "Alert forwarding"):
-#   prometheus.prometheusSpec.additionalAlertManagerConfigsSecret: {name: glerp-alert-forwarding, key: alertmanagers.yaml}
-#   prometheus.prometheusSpec.secrets: [glerp-ingest-client]
-forwarding:
-  enabled: false
-  host: ingest.greenllama.tech
-  secretName: glerp-alert-forwarding
+# ── Secrets from this cluster's Vault (ESO) ──────────────────────────────────
+# Read with readStore (ExternalSecret keys: <mount>/data/<path>/...); written once with
+# pushStore (PushSecret, IfNotExists: an existing value is never overwritten). Under <path>/:
+#   smtp            password      imported once from today's Secret, or put by hand
+#   telegram        bot_token     imported once from today's Secret, or put by hand
+#   slack           webhook_url   put by hand, if Slack is used
+#   healthchecks    url           put by hand (from healthchecks.io)
+# eso.enabled false (no Vault: the Rancher management cluster, Harvester): make the Secrets
+# glerp-alerting-smtp, -telegram, -slack and glerp-healthchecks-ping by hand (README).
+eso:
+  enabled: true
+  readStore: vault-backend
+  pushStore: vault-pushwriter
+  mount: secret
+  path: glerp-monitoring
+  refreshInterval: 1h
 
-# ── This cluster's intake password ───────────────────────────────────────────
-# Secret with keys username and password, used for alert forwarding, Harvester's remote
-# write and Vector. Made in prometheusNamespace (for Prometheus) and namespace (for Vector).
-ingestClient:
-  secretName: glerp-ingest-client
-  username: ""               # this cluster's sender name: dev, management or harvester
-  # With ESO: read from this cluster's Vault, property password. The hub generates the
-  # password in production's Vault; on dev it is copied once into dev's Vault at the same path
-  # (README, "Senders"). Without ESO (management, Harvester): create the Secret by hand.
-  eso:
+# ── This cluster's alert delivery ────────────────────────────────────────────
+# Every GLerp rule sets alert_type and cluster. Email by severity, Telegram for outages only
+# (rules that set page: telegram), the daily email, and the healthchecks.io ping.
+alertmanager:
+  email:
+    smarthost: "smtp.example.com:587"
+    from: "alerts@greenllama.tech"
+    to: "alerts@greenllama.tech"         # comma-separated for several
+    authUsername: "alerts@greenllama.tech"
+    requireTLS: true
+  telegram:
     enabled: false
-    store: vault-backend
-    key: ""                  # default: secret/data/glerp-monitoring/ingest-<username>
+    chatId: 0
+    apiUrl: ""               # testing only: a fake Telegram API
+  slack:
+    enabled: false
+    channel: "#alerts"
+  # Link to this cluster's Karma in Telegram messages, e.g. https://alerts.greenllama.tech
+  consoleUrl: ""
+  # One time, on the first install: copy this cluster's existing Secrets (made by hand for
+  # glerp-monitoring 2.x) into its Vault. IfNotExists, so a value already in Vault wins.
+  # Turn off once the receiver Secrets are synced.
+  importExisting:
+    smtp: {enabled: false, secret: alertmanager-smtp-secret, key: smtp_auth_password}
+    telegram: {enabled: false, secret: telegram-alertmanager-secret, key: bot_token}
+    slack: {enabled: false, secret: slack-alertmanager-secret, key: webhook_url}
 
-# ── Central logs: Vector (DaemonSet) ─────────────────────────────────────────
+# ── Logs: Vector (DaemonSet) ─────────────────────────────────────────────────
 # Needs hostPath mounts: the namespace must allow privileged pods. Customer application
 # logs are not collected. docs/logging.md
 vector:
@@ -109,13 +134,18 @@ vector:
   journald:
     enabled: true
     identifiers: [sshd, sudo, su]
+  # Containers whose logs are dropped: Rancher's pushprox-client writes a line per scrape,
+  # about half of dev's system logs (2026-12-24).
+  excludeContainers: [pushprox-client]
   sink:
-    # The two stores of glerp-alerting-hub. On production, in-cluster:
-    #   http://glerp-alerting-hub-vlogs.glerp-monitoring.svc:9428 (and -vlogs-audit)
-    # Elsewhere: https://<ingest host>/vlogs and https://<ingest host>/vlogs-audit
+    # This cluster's stores (glerp-monitoring, dev and production), in-cluster:
+    #   http://glerp-monitoring-vlogs.glerp-monitoring.svc:9428 and -vlogs-audit
+    # A cluster with no store of its own: https://<intake host>/vlogs-audit (and /vlogs), with
+    # basicAuthSecret. generalUrl empty: only audit and sign-in logs are sent.
     generalUrl: ""
     auditUrl: ""
-    basicAuthSecret: ""      # elsewhere: the intake client Secret (ingestClient.secretName)
+    basicAuthSecret: ""      # intake senders only: a Secret with keys username and password
+  batchSeconds: 10           # one request per sink per node every 10 s at most
   bufferBytes: 536870912     # 512 MiB on-disk buffer per node while the store is unreachable
   resources:
     requests: {cpu: 20m, memory: 64Mi}

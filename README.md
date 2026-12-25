@@ -3,15 +3,15 @@
 Kubernetes-native uptime monitoring for GLerp (ERPNext v16) sites and ISP connectivity.
 Designed for RKE2 clusters running Rancher Monitoring (kube-prometheus-stack).
 
-This repository holds three charts (since 3.0):
+This repository holds two charts (since 3.0). Each cluster routes its own alerts and keeps its own
+logs: nothing is sent between dev and production.
 
 | Chart | Installed on | What |
 |---|---|---|
-| **glerp-monitoring** (this README) | dev and production | site probes and SLA, VictoriaMetrics, dashboards, customer storage alerts, security scans, Maintenance Admin |
-| [glerp-monitoring-agent](https://github.com/green-llama/helm-charts/tree/main/charts/glerp-monitoring-agent) | every cluster, Harvester included | storage, backup and node alert rules; sends the cluster's alerts to production; Vector for central logs |
-| [glerp-alerting-hub](https://github.com/green-llama/helm-charts/tree/main/charts/glerp-alerting-hub) | production only | delivers every cluster's alerts (email, Telegram for outages, daily email, healthchecks.io), Karma, the intake route, iDRAC hardware alerts, central logs |
+| **glerp-monitoring** (this README) | dev and production | site probes and SLA, VictoriaMetrics, dashboards, customer storage alerts, security scans, Maintenance Admin, Karma, the log stores with log alerts and the log search page, iDRAC hardware alerts |
+| [glerp-monitoring-agent](https://github.com/green-llama/helm-charts/tree/main/charts/glerp-monitoring-agent) | every cluster | storage, backup and node alert rules; the cluster's own alert delivery (email, Telegram for outages, daily email, healthchecks.io); Vector for the cluster's logs |
 
-Upgrading from 2.x: [docs/upgrade-3.0.0.md](https://github.com/green-llama/k8-glerp-monitoring/blob/main/docs/upgrade-3.0.0.md). Production rollout: [docs/rollout-production.md](https://github.com/green-llama/k8-glerp-monitoring/blob/main/docs/rollout-production.md).
+Upgrading from 2.x: [docs/upgrade-3.0.0.md](https://github.com/green-llama/k8-glerp-monitoring/blob/main/docs/upgrade-3.0.0.md). Rollout: [docs/rollout.md](https://github.com/green-llama/k8-glerp-monitoring/blob/main/docs/rollout.md).
 
 ## What This Does
 
@@ -20,7 +20,7 @@ Upgrading from 2.x: [docs/upgrade-3.0.0.md](https://github.com/green-llama/k8-gl
 - **ISP vs. application differentiation** — distinguishes your site being down from your ISP being down; suppresses site alerts during ISP outages.
 - **90-day SLA retention** — VictoriaMetrics stores probe metrics long-term so 30-day SLA reports are accurate (Prometheus alone only retains ~8-10 days).
 - **Grafana dashboards** — real-time status grid, 30-day SLA compliance table (CSV export), internet connectivity history, and a customer-facing SLA report.
-- **Site alerts** — after 2 minutes down (critical) or 5 minutes degraded (warning); clears automatically when the site recovers. glerp-alerting-hub on production delivers them by email (and Telegram for outages). Only GLerp alerts are routed; Kubernetes/Rancher platform alerts are not.
+- **Site alerts** — after 2 minutes down (critical) or 5 minutes degraded (warning); clears automatically when the site recovers. glerp-monitoring-agent's routes deliver them by email (and Telegram for outages), through the cluster's own Alertmanager. Only GLerp alerts are routed; Kubernetes/Rancher platform alerts are not.
 - **Maintenance windows** — optional browser-based admin tool behind the Google sign-in to schedule windows, exclude them from SLA calculations, mark them on dashboards, and suppress alerts. No password or token to set by hand.
 - **Security scanning** — Trivy Operator continuously scans running container images for fixable Critical/High CVEs (SOC2 CC6.6); kube-bench (CIS) and OWASP ZAP run weekly. See [Security Scanning (Trivy)](#security-scanning-trivy) for the scan scope and how to change it.
 
@@ -40,9 +40,10 @@ Upgrading from 2.x: [docs/upgrade-3.0.0.md](https://github.com/green-llama/k8-gl
   # accidental deletion on helm uninstall
   kubectl create namespace glerp-monitoring
   ```
-- glerp-monitoring-agent on the same cluster, and glerp-alerting-hub on production, for alert rules
-  and delivery (their READMEs). Email and Telegram settings live in glerp-alerting-hub, not here.
-- External Secrets Operator, if you enable the Maintenance Admin (it makes its Grafana token).
+- glerp-monitoring-agent on the same cluster, for alert rules and delivery (its README). Email and
+  Telegram settings live there, not here.
+- External Secrets Operator, with ClusterSecretStores on the cluster's Vault, for the Maintenance Admin
+  (its Grafana token) and for any generated password (log intake, iDRAC).
 
   > **If the namespace already exists** (e.g. from a previous install attempt) and you get
   > an ownership conflict error, `--create-namespace` on the install command will skip it
@@ -251,9 +252,8 @@ On submit it simultaneously:
 
 - Writes the `glerp_maintenance_window` metric to VictoriaMetrics (adjusted SLA panels automatically exclude this period)
 - Creates a blue shaded annotation band on all monitoring dashboards
-- Creates an Alertmanager silence so no alert emails fire during the window. It goes to the
-  Alertmanager that delivers the cluster's alerts (production's; through the intake route on other
-  clusters), is limited to this cluster, and records who scheduled the window
+- Creates an Alertmanager silence so no alert emails fire during the window. It goes to this
+  cluster's Alertmanager, is limited to this cluster, and records who scheduled the window
 
 Deletion from the same UI expires the silence, removes the metric, and removes the annotation band
 from all dashboards immediately. (Before 3.0 the silence was left to run to its end time.)
@@ -279,15 +279,14 @@ maintenanceAdmin:
   hostname: "maintenance.greenllama.tech"   # DNS name reachable from admin's browser
   externalDnsTarget: ""                      # cluster ingress for external-dns, or empty to manage the DNS record manually
   port: ""                                   # set if using a non-standard HTTPS port (e.g. "10443")
-  # Other clusters than production send silences to production's Alertmanager:
-  # alertmanagerUrl: https://ingest.greenllama.tech/alertmanager
-  # alertmanagerAuthSecret: glerp-ingest-client
 ```
 
 Nothing else to set:
 - Sign-in is the Google sign-in (`google-mfa` passes the user in `X-Forwarded-User`), and a
   NetworkPolicy lets only Traefik reach the pod.
-- ESO's Grafana generator makes the Grafana service account and token.
+- ESO's Grafana generator makes the Grafana service account and token, signing in with Rancher
+  Monitoring's `grafana-admin` Secret. Rancher's Grafana must accept that on its API: Rancher
+  Monitoring values `grafana.grafana.ini.auth.basic.enabled: true`.
 
 See [docs/deployment-guide.md](docs/deployment-guide.md) for the full setup procedure and the dashboard link.
 
@@ -296,18 +295,29 @@ See [docs/deployment-guide.md](docs/deployment-guide.md) for the full setup proc
 ## Alert delivery
 
 glerp-monitoring evaluates the site and ISP alerts. Since 3.0 it no longer sends anything itself:
-- **glerp-monitoring-agent** on each cluster sends the cluster's alerts to production
-  (production's Prometheus sends there directly).
-- **glerp-alerting-hub** on production delivers them for every cluster:
-  - email by severity
-  - Telegram for outages only (`page: telegram`: site down, internet down, server hardware critical, Harvester host down)
-  - the daily email
-  - the healthchecks.io dead-man switch
+**glerp-monitoring-agent**, on the same cluster, adds the routes to the cluster's own Alertmanager:
+- email by severity
+- Telegram for outages only (`page: telegram`: site down, internet down, server hardware critical, Harvester host down)
+- the daily email
+- the healthchecks.io dead-man switch
 
-  Every message names its cluster. Its README covers the email, Telegram and Slack settings, and
-  the secrets, which ESO keeps in Vault.
+Every message names its cluster. The agent's README covers the email, Telegram and Slack settings,
+and the secrets, which ESO keeps in the cluster's Vault.
 
 How staff respond to alerts: [docs/alert-response.md](docs/alert-response.md).
+
+## Alert console and logs
+
+Optional, each off by default:
+- **Karma** (`karma.*`): the cluster's alert console, behind the Google sign-in. Acknowledge or defer
+  alerts as silences that record who made them. [docs/karma.md](docs/karma.md)
+- **Log stores** (`victoriaLogs.*`): VictoriaLogs on encrypted volumes, pod and system logs for 90
+  days and audit, SSH and sudo for a year, filled by the agent's Vector. Log alerts (failed SSH logins,
+  root SSH, Secret and RBAC changes by people) go to the cluster's Alertmanager. The log search page
+  (`victoriaLogs.ui.hosts`) is VictoriaLogs' own UI behind the Google sign-in.
+  [docs/logging.md](docs/logging.md)
+- **Log intake** (`ingest.*`): log writes only, for systems with no log store of their own.
+- **iDRAC hardware alerts** (`snmpExporter.*`, production): [docs/idrac-snmp.md](docs/idrac-snmp.md)
 
 ---
 
@@ -344,10 +354,10 @@ After enabling, **Share → Export as PDF** is available on any dashboard.
 
 ## Email digest
 
-One scheduled email listing problems on every cluster that can wait until morning: missed or failed
+One scheduled email per cluster listing problems that can wait until morning: missed or failed
 backups, stuck or failed jobs, pods that can't start and volumes nearly full. Nothing open means no
-email, and it never goes to Telegram or Slack. A short weekly email confirms alerting works, one line
-per cluster. The checks run in glerp-monitoring-agent on each cluster; glerp-alerting-hub sends the email.
+email, and it never goes to Telegram or Slack. A short weekly email from each cluster confirms its
+alerting works. Both come from glerp-monitoring-agent on each cluster.
 
 **It needs extra `rancher-monitoring` settings first.** Follow
 [docs/email-digest.md](https://github.com/green-llama/k8-glerp-monitoring/blob/main/docs/email-digest.md).
@@ -368,18 +378,18 @@ per cluster. The checks run in glerp-monitoring-agent on each cluster; glerp-ale
 Other alert families, each with its own page:
 - Customer storage (customer Longhorn volumes, MinIO): this chart, `templates/prometheusrule-alerts-customer-storage.yaml`
 - Storage (Longhorn nodes, disks and volumes, DirectPV, node filesystems) and backups: glerp-monitoring-agent, [docs/email-digest.md](docs/email-digest.md)
-- Server hardware over SNMPv3 (`ServerHardwareCritical` pages Telegram): glerp-alerting-hub, [docs/idrac-snmp.md](docs/idrac-snmp.md)
+- Server hardware over SNMPv3 (`ServerHardwareCritical` pages Telegram): this chart, [docs/idrac-snmp.md](docs/idrac-snmp.md)
 - Harvester: host down (`HarvesterHostDown` pages Telegram), VM disks and host storage, evaluated on Harvester: [docs/harvester.md](docs/harvester.md)
-- Alerts from logs (SSH failures, root SSH, Secret/RBAC changes by people): glerp-alerting-hub, [docs/logging.md](docs/logging.md)
-- Dead-man switch (`HealthchecksPing` → healthchecks.io): glerp-monitoring-agent and glerp-alerting-hub
+- Alerts from logs (SSH failures, root SSH, Secret/RBAC changes by people): this chart, [docs/logging.md](docs/logging.md)
+- Dead-man switch (`HealthchecksPing` → healthchecks.io): glerp-monitoring-agent
 
-All of them, from every cluster, show in Karma: [docs/karma.md](docs/karma.md).
+All of them show in the cluster's Karma: [docs/karma.md](docs/karma.md).
 
 **ISP suppression**: during an `ISPConnectivityLost` event, all `GLerpSiteDown` and
 `GLerpSiteDegraded` alerts of the same cluster are automatically suppressed — one ISP alert fires
 instead of one per site.
 
-Every GLerp alert carries `alert_type` and `cluster` labels. glerp-alerting-hub routes only alerts
+Every GLerp alert carries `alert_type` and `cluster` labels. The agent's routes take only alerts
 with an `alert_type`; Kubernetes and Rancher platform alerts are unaffected.
 
 ---
@@ -408,15 +418,19 @@ charts/
 │       ├── additional-scrape-configs-secret.yaml   ← site + ISP probe scrape jobs
 │       ├── grafana-dashboards-configmap.yaml        ← dashboard provisioning
 │       ├── grafana-datasource-configmap.yaml        ← VictoriaMetrics datasource
+│       ├── karma.yaml                               ← optional alert console
 │       ├── maintenance-admin.yaml                   ← optional admin Deployment + IngressRoute
 │       ├── moved-values-check.yaml                  ← stops a 3.0 upgrade that still sets moved values
 │       ├── prometheusrule-alerts-glerp.yaml         ← site alert rules
 │       ├── prometheusrule-alerts-internet.yaml      ← ISP alert rules
 │       ├── prometheusrule-alerts-customer-storage.yaml ← customer Longhorn and MinIO alerts
 │       ├── prometheusrule-recording.yaml            ← site health state recording rule
+│       ├── victorialogs.yaml, victorialogs-ui.yaml  ← optional log stores and log search page
+│       ├── vmalert-logs.yaml                        ← optional log alerts
+│       ├── ingest.yaml                              ← optional log intake
+│       ├── snmp-exporter.yaml                       ← optional iDRAC hardware monitoring
 │       └── victoriametrics.yaml                     ← VM Deployment + PVC + Service
-├── glerp-monitoring-agent/                  ← every cluster (README.md)
-└── glerp-alerting-hub/                      ← production only (README.md)
+└── glerp-monitoring-agent/                  ← every cluster (README.md)
 docs/                                        ← upgrade, rollout and feature guides
 icons/                                       ← chart icons, copied to the helm-charts repository
 ```
@@ -627,8 +641,8 @@ dashboard's 14-day VictoriaMetrics projection. It needs its own computation path
      annotations:
        summary: "{{ $labels.object_name }} ({{ $labels.object_type }}) projected to hit 80% in {{ $value | humanize }}d"
    ```
-   Uncomment the `values.yaml` stub to drive thresholds/severity. glerp-alerting-hub's
-   AlertmanagerConfig already routes `alert_type: storage`, so no receiver changes are needed.
+   Uncomment the `values.yaml` stub to drive thresholds/severity. glerp-monitoring-agent's
+   AlertmanagerConfig already routes every `alert_type`, so no receiver changes are needed.
 3. Optionally surface the 7d figure as a second column on the dashboard for comparison with the
    longer-window projection.
 

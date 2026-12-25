@@ -1,6 +1,6 @@
-# Karma: one screen for every cluster's alerts
+# Karma: the alert console, one per cluster
 
-Karma shows the alerts of every cluster in one place: dev, production, the Rancher management cluster and Harvester. It groups and de-duplicates them, and colours each alert by its cluster. It also lets staff **acknowledge** or **defer** an alert. Both are Alertmanager silences:
+Karma shows a cluster's alerts on one screen. It groups and de-duplicates them, and lets staff **acknowledge** or **defer** an alert. Both are Alertmanager silences:
 
 | Action | In Karma | Effect |
 |---|---|---|
@@ -10,37 +10,44 @@ Karma shows the alerts of every cluster in one place: dev, production, the Ranch
 
 Karma doesn't route or send anything: Alertmanager is still the only thing that sends email and Telegram.
 
-Since glerp-monitoring 3.0, every cluster's alerts reach **production's Alertmanager** ([upgrade-3.0.0.md](upgrade-3.0.0.md)). So Karma reads that one Alertmanager, in the same cluster. It doesn't need Rancher's cluster proxy, a Rancher user or a token. Karma is part of glerp-alerting-hub, on production.
+Since glerp-monitoring 3.0, each cluster routes its own alerts ([upgrade-3.0.0.md](upgrade-3.0.0.md)), so each of dev and production runs its own Karma, reading its own Alertmanager in the same cluster:
 
-## Values (glerp-alerting-hub)
+| Cluster | Karma |
+|---|---|
+| dev | `https://alerts.dev.greenllama.tech:10443` |
+| production | `https://alerts.greenllama.tech` |
+
+It doesn't need Rancher's cluster proxy, a Rancher user or a token. A problem on one cluster can't take the other's console down.
+
+## Values (glerp-monitoring)
 
 ```yaml
 karma:
   enabled: true
-  host: alerts.greenllama.tech
-  publicUrl: https://alerts.greenllama.tech     # also the link in Telegram messages
-  externalDnsTarget: ""                         # set only if public DNS comes from external-dns
+  host: alerts.greenllama.tech                                   # dev: alerts.dev.greenllama.tech
   middlewares: [{name: google-mfa, namespace: traefik-system}]   # the default
-  authHeader: X-Forwarded-User                  # the default
+  authHeader: X-Forwarded-User                                   # the default
+tlsSecretName: letsencrypt-greenllama-tech-tls                   # the default; dev: its wildcard Secret
 glerpIssue:
-  baseUrl: https://greenllama.tech              # the glerp_issue link on the hub's alerts
+  baseUrl: https://greenllama.tech       # the glerp_issue link on this chart's alerts
 ```
 
-Set `glerpIssue.baseUrl` in glerp-monitoring and in each cluster's glerp-monitoring-agent too: each chart adds the link to its own rules.
-
-The route lives in `traefik-system` beside the other public routes, with the wildcard certificate, and points at Karma's Service in `glerp-monitoring`.
+- Set `glerpIssue.baseUrl` in glerp-monitoring-agent too: each chart adds the link to its own rules.
+- The Telegram messages link to Karma through the agent's `alertmanager.consoleUrl`.
+- The route lives in `traefik-system` beside the other public routes, with the wildcard certificate, and points at Karma's Service in `glerp-monitoring`.
+- On production, external-dns publishes the name by itself. Set `externalDnsTarget` only where external-dns needs telling, as for the report server.
 
 ## Who made a silence
 
 Karma sits behind the same Google sign-in as Maintenance Admin (`google-mfa`). That middleware passes the signed-in email in `X-Forwarded-User`, checked on production on 2026-12-24. Karma takes it as the author of each silence, so silences carry the person's email rather than a typed name.
 
-Silences that Maintenance Admin makes for maintenance windows are signed with the email of the person who scheduled the window. They carry a `cluster` matcher, so a window on dev never mutes production.
+Silences that Maintenance Admin makes for maintenance windows are signed with the email of the person who scheduled the window, and carry a `cluster` matcher.
 
 ## Checks after install
 
 - The page asks for the Google sign-in, then lists the alerts with no red banner (top right: one Alertmanager, connected).
-- Each cluster that sends shows up: `cluster=<name>` in the filter bar lists its alerts. `HealthchecksPing` and `Watchdog` are hidden by default; search for `alertname=HealthchecksPing` to see one per cluster.
-- A silence made in Karma shows your email as its author in Alertmanager's UI, and expiring it in Karma ends it.
+- `HealthchecksPing`, `Watchdog` and `InfoInhibitor` are hidden by default (`karma.defaultFilters`).
+- A silence made in Karma shows your email as its author, and expiring it in Karma ends it.
 - The **glerp_issue** link on an alert opens a filled-in "new Issue" page on greenllama.tech.
 
 ## How it was tested
@@ -49,6 +56,4 @@ Silences that Maintenance Admin makes for maintenance windows are signed with th
   - Karma v0.134 ran with the chart's rendered config. It read the dev cluster's real Alertmanager (read-only) and a test Alertmanager running the chart's routing config.
   - Both Alertmanagers' alerts showed together with the default filters.
   - A silence made in Karma reached the test Alertmanager.
-- 2026-12-24 (3.0):
-  - The hub's rendered Karma objects passed a server-side dry run against dev's API.
-  - Alerts forwarded through a copy of the intake route arrived in one Alertmanager with their own `cluster` labels, which is what Karma reads.
+- 2026-12-24: the rendered Karma objects passed a server-side dry run against dev's API (3.0.0-rc.1 in glerp-alerting-hub, rc.2 in glerp-monitoring).

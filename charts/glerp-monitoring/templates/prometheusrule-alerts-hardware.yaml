@@ -9,8 +9,8 @@ metadata:
   name: {{ .Release.Name }}-hardware-alerts
   namespace: {{ .Values.namespace }}
   labels:
-    {{- include "glerp-alerting-hub.labels" . | nindent 4 }}
-    {{- include "glerp-alerting-hub.prometheusRuleLabels" . | nindent 4 }}
+    {{- include "glerp-monitoring.labels" . | nindent 4 }}
+    {{- include "glerp-monitoring.prometheusRuleLabels" . | nindent 4 }}
 spec:
   groups:
     - name: glerp.hardware
@@ -26,7 +26,7 @@ spec:
           annotations:
             summary: "Server {{ `{{ $labels.host }}` }}: hardware CRITICAL"
             description: "The iDRAC reports overall status {{ `{{ if eq $value 6.0 }}non-recoverable{{ else }}critical{{ end }}` }}. Open the iDRAC to see which part, and check the other hardware alerts for this server."
-            {{- include "glerp-alerting-hub.issueLink" $ }}
+            {{- include "glerp-monitoring.issueLink" $ }}
 
         - alert: ServerHardwareDegraded
           expr: globalSystemStatus{job="idrac-snmp"} == 4
@@ -38,7 +38,7 @@ spec:
           annotations:
             summary: "Server {{ `{{ $labels.host }}` }}: hardware warning"
             description: "The iDRAC reports overall status non-critical (something is degraded but the server runs). The part-level alerts say what."
-            {{- include "glerp-alerting-hub.issueLink" $ }}
+            {{- include "glerp-monitoring.issueLink" $ }}
 
         - alert: ServerPowerSupplyProblem
           expr: powerSupplyStatus{job="idrac-snmp"} >= 4
@@ -50,7 +50,7 @@ spec:
           annotations:
             summary: "Server {{ `{{ $labels.host }}` }}: power supply {{ `{{ $labels.powerSupplyLocationName }}` }}"
             description: "Power supply status is {{ `{{ if ge $value 5.0 }}critical{{ else }}non-critical{{ end }}` }}: failed, unplugged or lost redundancy. The server now depends on a single supply."
-            {{- include "glerp-alerting-hub.issueLink" $ }}
+            {{- include "glerp-monitoring.issueLink" $ }}
 
         - alert: ServerDiskProblem
           expr: physicalDiskComponentStatus{job="idrac-snmp"} >= 4
@@ -62,7 +62,7 @@ spec:
           annotations:
             summary: "Server {{ `{{ $labels.host }}` }}: disk {{ `{{ $labels.physicalDiskDisplayName }}` }}"
             description: "Physical disk status is {{ `{{ if ge $value 5.0 }}critical (failed){{ else }}non-critical (predicted failure or rebuilding){{ end }}` }}."
-            {{- include "glerp-alerting-hub.issueLink" $ }}
+            {{- include "glerp-monitoring.issueLink" $ }}
 
         - alert: ServerVirtualDiskProblem
           expr: virtualDiskComponentStatus{job="idrac-snmp"} >= 4
@@ -74,7 +74,7 @@ spec:
           annotations:
             summary: "Server {{ `{{ $labels.host }}` }}: RAID volume {{ `{{ $labels.virtualDiskDisplayName }}` }}"
             description: "Virtual disk status is {{ `{{ if ge $value 5.0 }}critical (failed or offline){{ else }}degraded{{ end }}` }}. Our disks are mostly single-disk RAID 0, so a degraded or failed volume means data on it is at risk."
-            {{- include "glerp-alerting-hub.issueLink" $ }}
+            {{- include "glerp-monitoring.issueLink" $ }}
 
         - alert: ServerStorageControllerProblem
           expr: controllerComponentStatus{job="idrac-snmp"} >= 4
@@ -86,7 +86,7 @@ spec:
           annotations:
             summary: "Server {{ `{{ $labels.host }}` }}: storage controller {{ `{{ $labels.controllerDisplayName }}` }}"
             description: "RAID controller status is not OK (battery, cache or controller fault)."
-            {{- include "glerp-alerting-hub.issueLink" $ }}
+            {{- include "glerp-monitoring.issueLink" $ }}
 
         - alert: ServerTemperatureProblem
           expr: temperatureProbeStatus{job="idrac-snmp"} >= 4
@@ -98,7 +98,7 @@ spec:
           annotations:
             summary: "Server {{ `{{ $labels.host }}` }}: temperature {{ `{{ $labels.temperatureProbeLocationName }}` }}"
             description: "Temperature probe is outside its normal range. Check cooling in the cabinet and the server's fans."
-            {{- include "glerp-alerting-hub.issueLink" $ }}
+            {{- include "glerp-monitoring.issueLink" $ }}
 
         - alert: ServerFanProblem
           expr: coolingDeviceStatus{job="idrac-snmp"} >= 4
@@ -110,7 +110,7 @@ spec:
           annotations:
             summary: "Server {{ `{{ $labels.host }}` }}: fan {{ `{{ $labels.coolingDeviceLocationName }}` }}"
             description: "Fan status is not OK (failed or below its speed threshold)."
-            {{- include "glerp-alerting-hub.issueLink" $ }}
+            {{- include "glerp-monitoring.issueLink" $ }}
 
         - alert: ServerMemoryProblem
           expr: memoryDeviceStatus{job="idrac-snmp"} >= 4
@@ -122,7 +122,7 @@ spec:
           annotations:
             summary: "Server {{ `{{ $labels.host }}` }}: memory {{ `{{ $labels.memoryDeviceLocationName }}` }}"
             description: "Memory module status is not OK (correctable-error threshold or failure)."
-            {{- include "glerp-alerting-hub.issueLink" $ }}
+            {{- include "glerp-monitoring.issueLink" $ }}
 
         - alert: IdracUnreachable
           expr: up{job="idrac-snmp"} == 0
@@ -134,5 +134,5 @@ spec:
           annotations:
             summary: "iDRAC of {{ `{{ $labels.host }}` }} not answering SNMP"
             description: "No hardware readings for 15 minutes: iDRAC down or rebooting, network problem, SNMP turned off, or the SNMPv3 user/IP filter changed. Hardware faults on this server would go unnoticed."
-            {{- include "glerp-alerting-hub.issueLink" $ }}
+            {{- include "glerp-monitoring.issueLink" $ }}
 {{- end }}

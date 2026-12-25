@@ -1,13 +1,13 @@
-{{- if and .Values.ingest.enabled .Values.eso.enabled }}
+{{- if .Values.ingest.enabled }}
 {{- /*
-One generated password per sending cluster, kept in Vault at <path>/ingest-<sender>
-(property password). The htpasswd Secret for the intake route is built from them. Each
-sender gets its password once by hand: dev into dev's Vault, management and Harvester as a
-Secret (README, "Senders").
+One generated password per sender, kept in this cluster's Vault at <path>/ingest-<sender>
+(property password). The htpasswd Secret for the intake route is built from them. A sender
+has no Vault of its own (the Rancher management cluster, Harvester): it gets its password once,
+as a Secret made by hand (README, "Log intake").
 */}}
 {{- range $s := .Values.ingest.senders }}
 ---
-{{ include "glerp-alerting-hub.generatedSecret" (dict "ctx" $ "name" (printf "ingest-%s" $s) "property" "password" "length" 32 "digits" 8) }}
+{{ include "glerp-monitoring.generatedSecret" (dict "ctx" $ "name" (printf "ingest-%s" $s) "property" "password" "length" 32 "digits" 8) }}
 {{- end }}
 ---
 apiVersion: external-secrets.io/v1
@@ -16,7 +16,7 @@ metadata:
   name: {{ .Release.Name }}-ingest-htpasswd
   namespace: {{ .Values.namespace }}
   labels:
-    {{- include "glerp-alerting-hub.labels" . | nindent 4 }}
+    {{- include "glerp-monitoring.labels" . | nindent 4 }}
 spec:
   refreshInterval: {{ .Values.eso.refreshInterval }}
   secretStoreRef: {kind: ClusterSecretStore, name: {{ .Values.eso.readStore }}}
@@ -35,7 +35,7 @@ spec:
     {{- range $s := .Values.ingest.senders }}
     - secretKey: {{ $s }}
       remoteRef:
-        key: {{ include "glerp-alerting-hub.vaultKey" (dict "ctx" $ "name" (printf "ingest-%s" $s)) }}
+        key: {{ include "glerp-monitoring.vaultKey" (dict "ctx" $ "name" (printf "ingest-%s" $s)) }}
         property: password
     {{- end }}
 {{- end }}

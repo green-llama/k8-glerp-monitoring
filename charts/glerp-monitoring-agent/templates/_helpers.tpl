@@ -130,8 +130,9 @@ objectRef.resource, objectRef.namespace, objectRef.name, responseStatus.code, so
 */}}
 {{- define "glerp-monitoring-agent.vectorConfig" -}}
 {{- $v := .Values.vector -}}
-{{- $general := required "vector.sink.generalUrl is required: the vlogs store of glerp-alerting-hub (in-cluster URL on production, https://<ingest host>/vlogs elsewhere)" $v.sink.generalUrl -}}
-{{- $audit := required "vector.sink.auditUrl is required: the vlogs-audit store of glerp-alerting-hub" $v.sink.auditUrl -}}
+{{- /* generalUrl may be empty: a sender that ships only its audit and sign-in logs. */ -}}
+{{- $general := $v.sink.generalUrl -}}
+{{- $audit := required "vector.sink.auditUrl is required: the vlogs-audit store (on dev and production, glerp-monitoring's in-cluster http://glerp-monitoring-vlogs-audit.glerp-monitoring.svc:9428)" $v.sink.auditUrl -}}
 data_dir: /vector-data
 {{- if $v.sink.basicAuthSecret }}
 # Ingest credentials: the Secret's keys mounted as files (Vector 0.64 does not expand ${VAR}).
@@ -156,10 +157,14 @@ sources:
       SYSLOG_IDENTIFIER: {{ toJson $v.journald.identifiers }}
   {{- end }}
 transforms:
+  {{- if $general }}
+  # System namespaces only, minus containers that log nothing worth keeping
+  # (vector.excludeContainers, e.g. Rancher's pushprox-client: a line per scrape).
   k8s_system:
     type: filter
     inputs: [src_k8s]
-    condition: 'includes({{ toJson $v.namespaces }}, .kubernetes.pod_namespace) && !(.kubernetes.pod_namespace == "cattle-system" && .kubernetes.container_name == "rancher-audit-log")'
+    condition: 'includes({{ toJson $v.namespaces }}, .kubernetes.pod_namespace) && !includes({{ toJson ($v.excludeContainers | default list) }}, .kubernetes.container_name) && !(.kubernetes.pod_namespace == "cattle-system" && .kubernetes.container_name == "rancher-audit-log")'
+  {{- end }}
   # Rancher's own API audit log: the rancher-audit-log sidecar prints it to stdout. It goes
   # to the audit store, not with the other pod logs.
   rancher_audit_src:
@@ -188,6 +193,7 @@ transforms:
       who = string(.user.name) ?? string(.user.username) ?? "?"
       what = string(.verb) ?? string(.method) ?? "?"
       .message = join([what, string(.requestURI) ?? "?", "by", who], " ")
+  {{- if $general }}
   k8s_shape:
     type: remap
     inputs: [k8s_system]
@@ -201,6 +207,7 @@ transforms:
       del(.kubernetes)
       del(.file)
       del(.source_type)
+  {{- end }}
   {{- if $v.auditLog.enabled }}
   audit_shape:
     type: remap
@@ -236,6 +243,7 @@ transforms:
       }
   {{- end }}
 sinks:
+  {{- if $general }}
   to_general:
     type: elasticsearch
     inputs: [k8s_shape]
@@ -248,6 +256,7 @@ sinks:
       _time_field: timestamp
       _stream_fields: log_source,cluster,namespace,container
     {{- include "glerp-monitoring-agent.vectorSinkCommon" . | nindent 4 }}
+  {{- end }}
   to_audit:
     type: elasticsearch
     inputs: [rancher_audit_shape{{ if $v.auditLog.enabled }}, audit_shape{{ end }}{{ if $v.journald.enabled }}, auth_shape{{ end }}]
@@ -269,9 +278,27 @@ auth:
   user: SECRET[vlogs.username]
   password: SECRET[vlogs.password]
 {{- end }}
+# One request per batch period: fewer requests, and fewer password checks on an intake route.
+batch:
+  timeout_secs: {{ .Values.vector.batchSeconds }}
 # Keep logs on the node's disk while the store is unreachable (cluster restart, network).
 buffer:
   type: disk
   max_size: {{ .Values.vector.bufferBytes }}
   when_full: block
+{{- end }}
+
+{{/* ExternalSecret key for a path under eso.path: <mount>/data/<path>/<name> */}}
+{{- define "glerp-monitoring-agent.vaultKey" -}}
+{{- printf "%s/data/%s/%s" .ctx.Values.eso.mount .ctx.Values.eso.path .name -}}
+{{- end }}
+
+{{/* Email receiver fields shared by the digest and alert receivers. */}}
+{{- define "glerp-monitoring-agent.emailCommon" -}}
+to: {{ .e.to | quote }}
+from: {{ .e.from | quote }}
+smarthost: {{ .e.smarthost | quote }}
+authUsername: {{ .e.authUsername | quote }}
+authPassword: {name: glerp-alerting-smtp, key: password}
+requireTLS: {{ .e.requireTLS }}
 {{- end }}

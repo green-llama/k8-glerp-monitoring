@@ -15,13 +15,13 @@ docker run --rm -v /tmp/rt:/rt:z -w /rt --entrypoint sh prom/prometheus:v3.5.0 \
 ```
 
 Render with release name `t`, `cluster.name=gl-dev2` and no glerpIssue.baseUrl, so the expected labels and
-annotations stay simple. The hardware (iDRAC) rule tests are in glerp-alerting-hub.
+annotations stay simple. The hardware (iDRAC) and log alert rule tests are in glerp-monitoring.
 
 ## Vector (log collector) tests
 
 `vector test` runs the chart's log transforms on sample events. It checks that audit bodies
 are removed, non-JSON audit lines are dropped, SSH journal entries are trimmed, and customer
-namespaces are dropped. Render the config, then run the tests:
+namespaces and excluded containers are dropped. Render the config, then run the tests:
 
 ```bash
 mkdir -p /tmp/vt && cp tests/vector/vector_test.yaml /tmp/vt/
@@ -36,3 +36,8 @@ docker run --rm -e VECTOR_SELF_NODE_NAME=testnode -v /tmp/vt:/v:ro,z timberio/ve
 ```
 
 Render with `cluster.name=dev` and no `vector.sink.basicAuthSecret`; the tests expect both.
+
+An audit-only sender (no `generalUrl`, with `basicAuthSecret`) has no pod-log transforms, so
+only `validate` applies to it. Render it with
+`--set vector.sink.auditUrl=https://ingest.example.com/vlogs-audit --set vector.sink.basicAuthSecret=glerp-ingest-client`
+instead of the two URLs, and run the `validate` line.

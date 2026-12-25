@@ -1,14 +1,15 @@
 # Email digest
 
-One scheduled email listing open problems on every cluster that can wait until morning, each marked
-with its cluster. By default it's sent every day at about 8 AM Central (9 AM in summer). **Nothing open
-means no email.** It never goes to Telegram or Slack; those keep only the urgent alerts.
+One scheduled email per cluster, listing that cluster's open problems that can wait until morning.
+The subject names the cluster: `[GLerp <cluster>] Email digest: <n> open`. By default it's sent every day
+at about 8 AM Central (9 AM in summer). **Nothing open means no email.** It never goes to Telegram or
+Slack; those keep only the urgent alerts.
 
-On Mondays a second short email says alerting works, with one line per cluster. If a cluster's line is
-missing, that cluster's alerts aren't reaching you.
+On Mondays each cluster sends a second short email, `[GLerp <cluster>] Weekly check: alerting works`. If a
+cluster's email doesn't arrive, that cluster's alerts aren't reaching you.
 
-Since glerp-monitoring 3.0 the checks run on each cluster, in glerp-monitoring-agent (`emailDigest`).
-The email is sent by glerp-alerting-hub on production (`emailDigest`), which needs the same schedule.
+Since glerp-monitoring 3.0 the checks and the email both come from glerp-monitoring-agent on each
+cluster (`emailDigest`), through that cluster's own Alertmanager.
 
 | Listed | When |
 |---|---|
@@ -20,15 +21,15 @@ The email is sent by glerp-alerting-hub on production (`emailDigest`), which nee
 | Volume | Over 90% full |
 | Backups can't be checked | Monitoring has lost sight of a backup type |
 
-A problem that fixes itself before the email is sent isn't listed, except a failed job. Thresholds and
-which backups each cluster has are under `emailDigest:` in glerp-monitoring-agent; the schedule and
-`heartbeatDay` are in glerp-alerting-hub.
+A problem that fixes itself before the email is sent isn't listed, except a failed job. The schedule,
+`heartbeatDay`, the thresholds and which backups each cluster has are under `emailDigest:` in
+glerp-monitoring-agent.
 
 ## Schedule
 
 `emailDigest.schedule` uses cron format: minute, hour, day of month, month, weekday. The time is **UTC**.
-Set the same schedule in glerp-alerting-hub and in every cluster's glerp-monitoring-agent: the agent's
-rules use it to decide what counts as failed since the last email.
+The agent's rules use it to decide what counts as failed since the last email, and its
+AlertmanagerConfig to decide when to send.
 
 | Schedule | Sent |
 |---|---|
@@ -53,14 +54,15 @@ rules use it to decide what counts as failed since the last email.
 2. glerp-monitoring-agent: `emailDigest.enabled: true` (the default), with `velero` and
    `rancherBackup` set to what the cluster has.
 3. `kubectl -n cattle-monitoring-system rollout restart deployment rancher-monitoring-kube-state-metrics`
-4. To test the same day, set `schedule` in the hub and the agent to a time about 30 minutes ahead,
-   then set both back.
+4. To test the same day, set `schedule` in the agent to a time about 30 minutes ahead, then set it
+   back.
 
 ## Rancher management cluster
 
-glerp-monitoring-agent is installed there through Rancher Apps, like on the other clusters, and sends
-its alerts to production ([rollout-production.md](rollout-production.md) step 8). No email settings
-or SMTP secret on this cluster any more.
+Not decided yet (2026-12-24): how the management cluster is connected is the owner's decision. The
+recommended shape is glerp-monitoring-agent through Rancher Apps, routing its own alerts like the other
+clusters, with `eso.enabled: false` and its receiver Secrets made by hand (no Vault there; agent README,
+"Without Vault"). Once decided:
 
 1. Check that monitoring is actually running first:
    `kubectl -n cattle-monitoring-system get deploy,sts`. From October to December 2026 every
@@ -68,10 +70,10 @@ or SMTP secret on this cluster any more.
    back up (or upgrade the app) before going on.
 2. Do step 1 above. This cluster has no `longhorn-crypto-*` storage class; Prometheus and Grafana use
    plain `longhorn` here (they hold metrics, not client data).
-3. Install the agent with `namespace: cattle-monitoring-system`, `emailDigest.rancherBackup: true`,
-   and `emailDigest.velero` only if the cluster runs Velero.
-4. Remove the 2.x objects applied by hand for the digest, and the cluster's own AlertmanagerConfig
-   and SMTP Secret (rollout step 8.4).
+3. Install the agent with `namespace: cattle-monitoring-system`, `eso.enabled: false`,
+   `emailDigest.rancherBackup: true`, and `emailDigest.velero` only if the cluster runs Velero.
+4. Remove the 2.x objects applied by hand for the digest (`app.kubernetes.io/managed-by=manual`), and
+   the cluster's old hand-made AlertmanagerConfig once the agent's routes deliver.
 
 ## Settings for `rancher-monitoring`
 

@@ -1,5 +1,7 @@
 # Upgrading to glerp-monitoring 2.7.0
 
+> **3.0 replaces parts of this.** A cluster going to 3.0 doesn't need 2.7.0 first. In 3.0 each cluster routes its own alerts and keeps its own logs: the central logs, intake route and Harvester remote write planned below were dropped. See [upgrade-3.0.0.md](upgrade-3.0.0.md).
+
 **Release candidate:** `2.7.0-rc.1` is a pre-release for the dev cluster only. Rancher lists it only with pre-release versions shown (user avatar, Preferences, Helm Charts: Include Prerelease Versions). The final `2.7.0` follows after the dev checks below pass; production and the other clusters wait for it.
 
 Each cluster's upgrade is a Change Management task (PROJ-0034), approved before the work. Order: **dev → production → Rancher management (rendered manifests, see docs/email-digest.md) → Harvester**.
@@ -21,7 +23,7 @@ Each cluster's upgrade is a Change Management task (PROJ-0034), approved before 
 | **VictoriaMetrics resources** | Defaults raised: CPU limit 200m → 1, memory limit 256Mi → 1Gi, memory request 64Mi → 256Mi. At 256Mi its page cache was squeezed and queries took 2-9 s. The pod restarts once on upgrade. Values you set in `victoriaMetrics.resources` still win. |
 | **Longhorn client metrics dropped** | The Longhorn ServiceMonitor now drops `longhorn_rest_client_*` and `longhorn_workqueue_*` at scrape (`longhorn.serviceMonitor.dropMetrics`). On dev that is about 113k series: a quarter of Prometheus and 94 % of VictoriaMetrics. Nothing in this chart uses them. Old series age out of VictoriaMetrics with its retention. |
 
-Everything else in 2.7.0 is **off by default**: Karma, healthchecks.io, iDRAC SNMP, VictoriaLogs, vmalert log alerts, Vector, and the GLerp Issue link (`glerpIssue.baseUrl`). Turning them on in production, step by step: [rollout-production.md](rollout-production.md).
+Everything else in 2.7.0 is **off by default**: Karma, healthchecks.io, iDRAC SNMP, VictoriaLogs, vmalert log alerts, Vector, and the GLerp Issue link (`glerpIssue.baseUrl`). Turning them on, step by step (3.0): [rollout.md](rollout.md).
 
 ## Before upgrading production
 

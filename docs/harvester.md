@@ -1,18 +1,18 @@
 # Harvester: alerts, metrics and logs
 
-Harvester runs our RKE2 clusters as virtual machines, so a problem in Harvester (a host down, a full disk, a broken VM disk) can take a cluster down with it. Harvester has its own monitoring add-on (`rancher-monitoring`: Prometheus and Alertmanager). This page connects it to the same alerting as the other clusters (glerp-monitoring 3.0).
+Harvester runs our RKE2 clusters as virtual machines, so a problem in Harvester (a host down, a full disk, a broken VM disk) can take a cluster down with it. Harvester has its own monitoring add-on (`rancher-monitoring`: Prometheus, Alertmanager and Grafana).
 
-| What | Where it runs | How |
+> **Not decided yet (2026-12-24).** glerp-monitoring 3.0 dropped the earlier plan, which sent Harvester's alerts and metrics to production through an intake route. In 3.0 every cluster routes its own alerts and keeps its own data. How Harvester fits is the owner's decision. This page describes the **recommended** shape, so it is ready when that decision is made. Nothing here is set up yet.
+
+| What | Recommended | How |
 |---|---|---|
 | Alert rules: host down, Longhorn disks and VM disks, host filesystems | Harvester's own Prometheus | glerp-monitoring-agent, rendered and applied with kubectl ([1](#1-alerts)) |
-| Who gets alerts: email, Telegram for outages, healthchecks.io dead-man switch | production's Alertmanager (glerp-alerting-hub) | Harvester's Prometheus sends its alerts over the intake route ([1](#1-alerts)) |
-| Review, acknowledge, defer | Karma on production | Harvester's alerts are in production's Alertmanager ([karma.md](karma.md)) |
-| 90-day metric history for Grafana | VictoriaMetrics on production | Harvester remote-writes a short list over the intake route ([2](#2-metrics-to-production)) |
-| Host and audit logs | VictoriaLogs on production | Harvester's logging add-on, same intake route (planned, [3](#3-logs-planned)) |
+| Who gets alerts: email, Telegram for outages, healthchecks.io dead-man switch | Harvester's own Alertmanager | the agent's AlertmanagerConfig, with receiver Secrets made by hand (no Vault on Harvester) ([1](#1-alerts)) |
+| Review, acknowledge, defer | Harvester's Alertmanager (silences) | through the Harvester UI's monitoring pages |
+| Metric history and dashboards | Harvester's own Prometheus and Grafana | the storage dashboards imported there; nothing sent to production ([2](#2-metrics)) |
+| Logs | audit and sign-in logs only, to production's log intake | Harvester's logging add-on ([3](#3-logs)) |
 
-Alerts are **evaluated on Harvester and delivered by production's Alertmanager**, like every other cluster's (glerp-monitoring 3.0 plan, approved 2026-12-24). It replaces 2.7.0's plan for Harvester to send its own alerts. That needed a second set of receivers and secrets on a cluster without Vault.
-
-The trade-off: while production's Alertmanager is down, Harvester's alerts wait. Its Prometheus keeps sending them until production answers. Meanwhile healthchecks.io's checks for Harvester and production go red, and healthchecks.io tells the team by email and Telegram on its own. That path doesn't depend on production.
+Harvester's alerts then don't depend on production, and nothing but a few audit lines crosses to it. If Harvester's alerting stops, its own healthchecks.io check goes red, and healthchecks.io tells the team by email and Telegram on its own.
 
 ## 0. Before you start: read-only checks
 
@@ -53,7 +53,7 @@ q 'count%20by%20(alertname%2Cseverity)(ALERTS%7Balertstate%3D%22firing%22%7D)'
 
 ## 1. Alerts
 
-Change Management task: huns8akihk (step 9 of [rollout-production.md](rollout-production.md)). glerp-monitoring-agent is not installed on Harvester with Helm, because Harvester is an appliance. Its templates are rendered and applied with kubectl.
+A Change Management task of its own, once decided. glerp-monitoring-agent is not installed on Harvester with Helm, because Harvester is an appliance. Its templates are rendered and applied with kubectl.
 
 **What it adds**
 
@@ -65,112 +65,98 @@ Change Management task: huns8akihk (step 9 of [rollout-production.md](rollout-pr
 | LonghornNodeStorageHigh / Critical | a host's Longhorn disks over 90 / 95 % **actually used** |
 | LonghornDiskStorageHigh / Critical | one Longhorn disk over 90 / 95 % actually used, on hosts with more than one disk |
 | NodeFilesystemSpaceWarning / Critical, NodeFilesystemMetricsMissing | host filesystems over 80 / 90 %, or no disk metrics |
-| HealthchecksPing | always firing; production's Alertmanager pings the "harvester" check at healthchecks.io |
+| HealthchecksPing | always firing; Harvester's Alertmanager pings the "harvester" check at healthchecks.io |
 
-Every alert carries `cluster="harvester"`.
+Every alert carries `cluster="harvester"`, and every email is marked `[GLerp harvester]`.
 
 The Longhorn storage alerts measure the space **actually used** on each disk (`longhorn_disk_usage_bytes`), not the space allocated to VM disks:
 - Allocating more than a disk holds (for example 1.5×, because VM disks rarely fill up) doesn't alert. Only real use does: 90 % is a warning, 95 % critical (owner decision 2026-12-24). That is the point where a disk can run out under VMs that still think their disks have room.
-- Harvester's own Longhorn warnings (disk at 70 %, VM disk actual size) carry no `alert_type`. They show in Karma but are never emailed.
+- Harvester's own Longhorn warnings (disk at 70 %, VM disk actual size) carry no `alert_type`. They are never emailed.
 
 The daily email checks are left out (`emailDigest.enabled=false`): they are about RKE2 backups and workloads. So is the Longhorn monitor (`longhorn.enabled=false`), because Harvester's add-on already scrapes Longhorn.
 
-**Steps**
+**Steps.** Run them on a workstation with a Harvester kubeconfig (Harvester UI: Support, Download KubeConfig).
 
-1. **The intake password as a Secret**, from production's Vault. Run it on a workstation with a Harvester kubeconfig (Harvester UI: Support, Download KubeConfig). The password is held in a shell variable for a moment, never printed, and never on a command line:
+1. **The receiver Secrets**, made by hand in `cattle-monitoring-system`, because Harvester has no Vault. The SMTP password and bot token are the ones in production's Vault. `vault kv get -field` prints a value with no newline, so it can be piped straight in, and it is never printed:
    ```bash
-   P=$(vault kv get -field=password secret/glerp-monitoring/ingest-harvester)
-   printf %s "$P" | kubectl --kubeconfig <harvester kubeconfig> -n cattle-monitoring-system create secret generic glerp-ingest-client \
-     --from-literal=username=harvester --from-file=password=/dev/stdin
-   unset P
+   K="kubectl --kubeconfig <harvester kubeconfig> -n cattle-monitoring-system"
+   vault kv get -field=password secret/glerp-monitoring/smtp | $K create secret generic glerp-alerting-smtp --from-file=password=/dev/stdin
+   vault kv get -field=bot_token secret/glerp-monitoring/telegram | $K create secret generic glerp-alerting-telegram --from-file=bot_token=/dev/stdin
+   ```
+   The healthchecks.io ping URL for the "harvester" check, at a hidden prompt:
+   ```bash
+   read -rs -p 'Ping URL: ' V; echo; printf %s "$V" | $K create secret generic glerp-healthchecks-ping --from-file=url=/dev/stdin; unset V
    ```
 2. **Render and review:**
    ```bash
    helm repo update green-llama
    helm template glerp-monitoring-agent green-llama/glerp-monitoring-agent --version <1.0.x> \
-     --set cluster.name=harvester --set namespace=cattle-monitoring-system \
+     --set cluster.name=harvester --set namespace=cattle-monitoring-system --set eso.enabled=false \
      --set harvester.enabled=true --set healthchecks.enabled=true \
      --set emailDigest.enabled=false --set longhorn.enabled=false \
      --set alerts.longhornVolumeDegradedFor=2h \
      --set alerts.longhornNodeWarningPct=90 --set alerts.longhornNodeCriticalPct=95 \
-     --set forwarding.enabled=true --set ingestClient.username=harvester \
+     --set alertmanager.email.smarthost=<as production> --set alertmanager.email.from=<as production> \
+     --set alertmanager.email.to=<as production> --set alertmanager.email.authUsername=<as production> \
+     --set alertmanager.telegram.enabled=true --set alertmanager.telegram.chatId=<as production> \
      --set glerpIssue.baseUrl=https://greenllama.tech > harvester-agent.yaml
    sed -i 's#app.kubernetes.io/managed-by: Helm#app.kubernetes.io/managed-by: manual#' harvester-agent.yaml
    ```
-   Five objects: the Secret `glerp-alert-forwarding` (where to send alerts; no password in it, Prometheus reads that from a file) and four PrometheusRules. `managed-by: manual`, because Helm doesn't own them. Then `kubectl diff -f harvester-agent.yaml`, and `kubectl apply -f harvester-agent.yaml`.
-3. **Add-on values** (Harvester UI: Advanced, Add-ons, rancher-monitoring, Edit YAML). Add these to what is there, keeping the rest. If `secrets` already has entries, add to the list:
+   Six objects: two AlertmanagerConfigs (the routes, and the healthchecks.io ping) and four PrometheusRules. `managed-by: manual`, because Helm doesn't own them. Then `kubectl diff -f harvester-agent.yaml`, and `kubectl apply -f harvester-agent.yaml`.
+3. **Add-on values** (Harvester UI: Advanced, Add-ons, rancher-monitoring, Edit YAML). Add these to what is there, keeping the rest:
    ```yaml
+   alertmanager:
+     alertmanagerSpec:
+       alertmanagerConfigMatcherStrategy:
+         type: None
    prometheus:
      prometheusSpec:
        retentionSize: 40GiB
-       secrets: [glerp-ingest-client]
-       additionalAlertManagerConfigsSecret: {name: glerp-alert-forwarding, key: alertmanagers.yaml}
    ```
-   `retentionSize` was `50GiB` on the 50Gi volume (2026-12-24). The volume fills before size-based cleanup starts, because the write-ahead log and compaction need room. Longhorn already warns that it is nearly full. Prometheus restarts once.
-4. **healthchecks:** put Harvester's ping URL in production's Vault and add `harvester` to the hub's `healthchecks.clusters` ([rollout-production.md](rollout-production.md) step 3).
-5. **Check:**
-   - Harvester's Prometheus (port-forward 9090), Status, Runtime & Build Information: two Alertmanagers, the second `https://ingest.greenllama.tech/alertmanager/api/v2/alerts`. On its Alerts page, the glerp rules load with no errors.
-   - Production's Karma shows `HealthchecksPing` with `cluster="harvester"` (shown with the default filter removed), and healthchecks.io's "harvester" check turns green within 10 minutes.
-   - On Harvester's Prometheus, `rate(prometheus_notifications_errors_total[10m])` stays 0.
-   - The end-to-end test, in an agreed window, is the evidence for poc75rfvtn.
-     1. In Karma, silence `HealthchecksPing` with `cluster="harvester"` for 20 minutes. healthchecks.io reports "harvester" down by email and Telegram, then recovers after the silence ends.
-     2. Send one test alert as Harvester, from the office network. It arrives by email within a few minutes, marked `[GLerp harvester]`:
-        ```bash
-        P=$(vault kv get -field=password secret/glerp-monitoring/ingest-harvester)
-        printf 'user = "harvester:%s"\n' "$P" | curl -s -o /dev/null -w '%{http_code}\n' -K - \
-          -H 'Content-Type: application/json' -X POST https://ingest.greenllama.tech/alertmanager/api/v2/alerts \
-          -d '[{"labels":{"alertname":"HarvesterTestAlert","alert_type":"harvester","severity":"warning","cluster":"harvester"},"annotations":{"summary":"Test alert from the Harvester rollout"}}]'
-        unset P
-        ```
-        Expect `200`. The alert resolves on its own after 5 minutes.
+   - The matcher strategy is needed if check 0.3 shows anything else. Otherwise the operator routes only alerts labelled `namespace=cattle-monitoring-system`, and nothing GLerp is delivered.
+   - `retentionSize` was `50GiB` on the 50Gi volume (2026-12-24). The volume fills before size-based cleanup starts, because the write-ahead log and compaction need room. Longhorn already warns that it is nearly full.
+   - Prometheus restarts once.
+4. **Check:**
+   - Harvester's Alertmanager status lists the agent's routes (`glerp-monitoring-agent`), and the operator logs no error for them.
+   - On Harvester's Prometheus (port-forward 9090), the glerp rules load with no errors.
+   - healthchecks.io's "harvester" check turns green within 10 minutes.
+   - A test alert in Harvester's Alertmanager arrives by email, marked `[GLerp harvester]`:
+     ```bash
+     kubectl --kubeconfig <harvester kubeconfig> -n cattle-monitoring-system exec alertmanager-rancher-monitoring-alertmanager-0 -c alertmanager -- \
+       amtool alert add --alertmanager.url=http://localhost:9093 alertname=HarvesterTestAlert alert_type=harvester severity=warning cluster=harvester \
+       --annotation=summary="Test alert from the Harvester rollout"
+     ```
+     It resolves on its own after 5 minutes. This, and silencing `HealthchecksPing` for 20 minutes to see healthchecks.io report "harvester" down and back, is the evidence for poc75rfvtn.
 
-**Planned host maintenance and upgrades:** first silence `HarvesterHostDown` for that host in Karma, with a comment ([alert-response.md](alert-response.md)). A Harvester upgrade reboots every host in turn.
+**Planned host maintenance and upgrades:** first silence `HarvesterHostDown` for that host, with a comment ([alert-response.md](alert-response.md)). A Harvester upgrade reboots every host in turn.
 
-## 2. Metrics to production
+## 2. Metrics
 
-Harvester's Prometheus sends a short, named list of metrics to VictoriaMetrics on production. That gives Grafana 90 days of Harvester history next to the RKE2 clusters. It uses the same intake route and the same `harvester` password as the alerts: HTTPS, and only the write path (`/vm/api/v1/write`), so nothing can be read back through it. On production the route is ready once the hub's intake is on (rollout step 5).
+Recommended: keep Harvester's metrics in Harvester's own Prometheus, and import the storage dashboards (PROJ-0033 4vf7t65hce, eqkqd22mh1) into Harvester's own Grafana. Nothing is sent to production, so no metric traffic crosses between them. History is then as long as Harvester's Prometheus keeps it (`retentionSize`).
 
-1. Add to the `rancher-monitoring` add-on values, beside step 1.3's lines:
-   ```yaml
-   prometheus:
-     prometheusSpec:
-       remoteWrite:
-         - url: https://ingest.greenllama.tech/vm/api/v1/write
-           basicAuth:
-             username: {name: glerp-ingest-client, key: username}
-             password: {name: glerp-ingest-client, key: password}
-           writeRelabelConfigs:
-             - sourceLabels: [__name__]
-               regex: "ALERTS|glerp:longhorn_(cluster|node|disk)_.*|longhorn_node_storage_(capacity|usage|reservation)_bytes|longhorn_disk_(capacity|usage)_bytes|longhorn_volume_(actual_size|capacity)_bytes|longhorn_volume_robustness|node_filesystem_(avail|size)_bytes|node_uname_info|kube_node_status_condition"
-               action: keep
-             - targetLabel: cluster_name
-               replacement: harvester
-   ```
-   The list is a starting point for the Harvester storage dashboard (PROJ-0033 4vf7t65hce, eqkqd22mh1): host and Longhorn disk capacity and use, VM disk size and health, host availability, and alert history. Name single metrics, as in the README's remote-write list, and change the list when the dashboard changes. `cluster_name: harvester` keeps Harvester's series apart from production's own.
-2. Check in production's VictoriaMetrics (vmui or Grafana): `count by (__name__) ({cluster_name="harvester"})` lists the names above within a few minutes. On Harvester's Prometheus, `rate(prometheus_remote_storage_samples_failed_total[10m])` stays 0.
+The earlier plan, a remote write of a named list to production's VictoriaMetrics through an intake route, was dropped with 3.0.
 
-If production can't be reached, Harvester's Prometheus keeps retrying from its write-ahead log for about two hours, then drops the oldest data.
-
-## 3. Logs (planned)
+## 3. Logs
 
 PROJ-0033 card f15eg3qhjs. **Check 0.6 (2026-12-24): the `rancher-logging` add-on is disabled.** So this starts with enabling it (Harvester UI: Advanced, Add-ons). That runs a log collector on each host, and is its own Change Management task.
 
-How it will work:
-- Harvester's logging add-on (the Logging Operator, `cattle-logging-system`) sends to the production intake route with its HTTP output, as JSON lines: `https://ingest.greenllama.tech/vlogs-audit/insert/jsonline`.
+Recommended: only audit and sign-in logs (host SSH and sudo, Harvester's API audit log), to production's log intake:
+- On production, glerp-monitoring's `ingest` turned on with the sender `harvester`. Its password is generated into production's Vault (`ingest-harvester`).
+- Harvester's logging add-on (the Logging Operator, `cattle-logging-system`) sends with its HTTP output, as JSON lines, to `https://<intake host>/vlogs-audit/insert/jsonline`.
 - The query string carries VictoriaLogs' field settings (`_msg_field`, `_time_field`, `_stream_fields`).
-- It signs in with the same `harvester` password, and adds a `cluster` field set to `harvester`, so log alerts name it.
+- It signs in as `harvester`, and adds a `cluster` field set to `harvester`, so log alerts name it.
 
-Which streams it sends (host SSH and journal, Harvester's API audit log) depends on what the add-on collects **(check 0.6)**. The ClusterFlow and ClusterOutput get written and tested after that check.
+General host logs stay on Harvester. Which streams the add-on can collect depends on check 0.6. The ClusterFlow and ClusterOutput get written and tested after the decision.
 
 ## 4. After each Harvester upgrade
 
 A Harvester upgrade can reset an add-on's values. Afterwards check:
-- The `rancher-monitoring` add-on values still have `retentionSize`, `secrets`, `additionalAlertManagerConfigsSecret` and the `remoteWrite` entry.
-- `kubectl -n cattle-monitoring-system get prometheusrule,secret -l app.kubernetes.io/name=glerp-monitoring-agent` still lists the five objects, and `glerp-ingest-client` is still there.
+- The `rancher-monitoring` add-on values still have the matcher strategy and `retentionSize`.
+- `kubectl -n cattle-monitoring-system get alertmanagerconfig,prometheusrule -l app.kubernetes.io/name=glerp-monitoring-agent` still lists the six objects, and the three receiver Secrets are still there.
 - healthchecks.io's "harvester" check is green.
 
 ## Not yet done
 
-- Only the read-only checks (section 0) have run on Harvester (2026-12-24). The rules have promtool unit tests (`charts/glerp-monitoring-agent/tests/harvester_test.yaml`, `longhorn_volume_test.yaml`, `longhorn_disk_test.yaml`). The rendered set was checked against the dev cluster's API, and alert forwarding through a copy of the intake route was tested with Prometheus 3.5 and Traefik 2.11 and 3.6.
+- Only the read-only checks (section 0) have run on Harvester (2026-12-24). The rules have promtool unit tests (`charts/glerp-monitoring-agent/tests/harvester_test.yaml`, `longhorn_volume_test.yaml`, `longhorn_disk_test.yaml`).
 - **VM disks with only one copy** (check 0.5, 2026-12-24): 32 of 39 volumes, all of them RKE2 VM disks (dev and production control plane and workers, Rancher management nodes). **Intended, owner confirmed 2026-12-24.** The RKE2 clusters keep their own copies inside, and a lost host disk means rebuilding the VMs on it. No alert on the copy count; a lost copy shows as LonghornVolumeFaulted.
 - **Physical disks and RAID** are watched through iDRAC ([idrac-snmp.md](idrac-snmp.md)), not through Harvester.

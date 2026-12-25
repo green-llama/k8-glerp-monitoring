@@ -1,14 +1,15 @@
 {{- /*
-The one Alertmanager configuration for every GLerp cluster. This cluster's Prometheus sends
-here directly; the others send through the intake route. Every GLerp rule sets alert_type
-and cluster; the cluster label comes from the alert, never from this chart's values.
+This cluster's alert delivery, in this cluster's own Alertmanager: email by severity, Telegram
+for outages, the daily email, and this cluster's healthchecks.io ping. Every cluster routes its
+own alerts, so none depends on another being up. Every GLerp rule sets alert_type and cluster.
 
-Deployed in the Rancher Monitoring namespace: the one namespace every Alertmanager reads.
-Rancher's Alertmanager on our RKE2 clusters uses alertmanagerConfigMatcherStrategy None, so
-no namespace matcher is added; check that on a new cluster (see LESSONS_LEARNED.md).
+In Rancher Monitoring's namespace, beside Alertmanager and the receiver Secrets. Rancher's
+Alertmanager must use alertmanagerConfigMatcherStrategy None, or only alerts whose namespace
+label is that namespace would be routed (README, "Rancher Monitoring settings").
 
 Receiver Secrets (same namespace): glerp-alerting-smtp (password), glerp-alerting-telegram
-(bot_token), glerp-alerting-slack (webhook_url). Made by eso-alertmanager.yaml.
+(bot_token), glerp-alerting-slack (webhook_url). Made by eso-alertmanager.yaml from this
+cluster's Vault, or by hand where there is no Vault (eso.enabled: false).
 */}}
 {{- $am := .Values.alertmanager }}
 {{- if and $am.telegram.enabled (not $am.telegram.chatId) }}
@@ -21,8 +22,8 @@ metadata:
   name: {{ .Release.Name }}
   namespace: {{ .Values.prometheusNamespace }}
   labels:
-    {{- include "glerp-alerting-hub.labels" . | nindent 4 }}
-    {{- include "glerp-alerting-hub.prometheusRuleLabels" . | nindent 4 }}
+    {{- include "glerp-monitoring-agent.labels" . | nindent 4 }}
+    {{- include "glerp-monitoring-agent.prometheusRuleLabels" . | nindent 4 }}
 spec:
   route:
     receiver: email-alerts
@@ -38,7 +39,7 @@ spec:
     routes:
       {{- if .Values.emailDigest.enabled }}
       # First, and without "continue", so digest alerts never reach Telegram/Slack. Outside
-      # the window nothing is sent; inside it, one email lists everything open on all clusters.
+      # the window nothing is sent; inside it, one email lists everything open.
       - matchers:
           - {name: alert_type, value: emaildigest}
         receiver: email-digest
@@ -77,7 +78,7 @@ spec:
         repeatInterval: 168h
 
   {{- if .Values.emailDigest.enabled }}
-  {{- $times := include "glerp-alerting-hub.emailDigestTimes" . | fromYaml }}
+  {{- $times := include "glerp-monitoring-agent.emailDigestTimes" . | fromYaml }}
   # Defines the windows; the routes above use them as active (not mute) times. UTC.
   muteTimeIntervals:
     - name: email-digest
@@ -115,12 +116,12 @@ spec:
     {{- if .Values.emailDigest.enabled }}
     - name: email-digest
       emailConfigs:
-        - {{- include "glerp-alerting-hub.emailCommon" (dict "e" $email) | nindent 10 }}
+        - {{- include "glerp-monitoring-agent.emailCommon" (dict "e" $email) | nindent 10 }}
           sendResolved: false
           headers:
             - key: subject
               value: >-
-                [GLerp]
+                [GLerp {{ required "cluster.name is required" .Values.cluster.name }}]
                 {{ `{{ if eq .GroupLabels.alert_type "heartbeat" }}Weekly check: alerting works{{ else }}Email digest: {{ len .Alerts.Firing }} open{{ end }}` }}
           html: |
             {{ `{{ range .Alerts.Firing }}` }}
@@ -132,7 +133,7 @@ spec:
 
     - name: email-alerts
       emailConfigs:
-        - {{- include "glerp-alerting-hub.emailCommon" (dict "e" $email) | nindent 10 }}
+        - {{- include "glerp-monitoring-agent.emailCommon" (dict "e" $email) | nindent 10 }}
           sendResolved: true
           headers:
             - key: subject
@@ -165,7 +166,7 @@ spec:
           message: |-
             {{ "{{" }}- if eq .Status "firing" -{{ "}}" }}🔴 DOWN{{ "{{" }}- else -{{ "}}" }}✅ UP{{ "{{" }}- end {{ "}}" }} <b>{{ "{{" }} .GroupLabels.alertname {{ "}}" }}</b>{{ "{{" }} if .GroupLabels.site {{ "}}" }} — {{ "{{" }} .GroupLabels.site {{ "}}" }}{{ "{{" }} end {{ "}}" }}{{ "{{" }} if .GroupLabels.node {{ "}}" }} — {{ "{{" }} .GroupLabels.node {{ "}}" }}{{ "{{" }} end {{ "}}" }}{{ "{{" }} if .GroupLabels.host {{ "}}" }} — {{ "{{" }} .GroupLabels.host {{ "}}" }}{{ "{{" }} end {{ "}}" }}
             Cluster: {{ "{{" }} .GroupLabels.cluster {{ "}}" }} · since {{ "{{" }} (index .Alerts 0).StartsAt.UTC.Format "15:04" {{ "}}" }} UTC
-            {{- with .Values.karma.publicUrl }}
+            {{- with .Values.alertmanager.consoleUrl }}
             <a href="{{ . }}">Open in Karma</a>
             {{- end }}
       {{- end }}
@@ -185,33 +186,31 @@ spec:
       {{- end }}
     {{- end }}
 {{- if .Values.healthchecks.enabled }}
-{{- range $c := .Values.healthchecks.clusters }}
 ---
-# Dead-man switch for {{ $c }}: its always-firing HealthchecksPing pings its own healthchecks.io
-# check. A config of its own, so a missing ping URL stops only this cluster's pings.
+# Dead-man switch: the always-firing HealthchecksPing (prometheusrule-healthchecks.yaml) pings
+# this cluster's healthchecks.io check. A config of its own, so a missing ping URL stops only
+# the pings, never the rest of alerting.
 apiVersion: monitoring.coreos.com/v1alpha1
 kind: AlertmanagerConfig
 metadata:
-  name: {{ $.Release.Name }}-healthchecks-{{ $c }}
-  namespace: {{ $.Values.prometheusNamespace }}
+  name: {{ .Release.Name }}-healthchecks
+  namespace: {{ .Values.prometheusNamespace }}
   labels:
-    {{- include "glerp-alerting-hub.labels" $ | nindent 4 }}
-    {{- include "glerp-alerting-hub.prometheusRuleLabels" $ | nindent 4 }}
+    {{- include "glerp-monitoring-agent.labels" . | nindent 4 }}
+    {{- include "glerp-monitoring-agent.prometheusRuleLabels" . | nindent 4 }}
 spec:
   route:
     receiver: ping
     matchers:
       - {name: alert_type, value: healthcheck_ping}
-      - {name: cluster, value: {{ $c | quote }}}
-    groupBy: [alert_type, cluster]
+    groupBy: [alert_type]
     groupWait: 0s
     groupInterval: 1m
-    repeatInterval: {{ $.Values.healthchecks.pingEvery }}
+    repeatInterval: {{ .Values.healthchecks.pingEvery }}
   receivers:
     # Any HTTP POST to the check's ping URL counts as a ping. The URL is a secret.
     - name: ping
       webhookConfigs:
-        - urlSecret: {name: glerp-healthchecks-ping, key: {{ $c | quote }}}
+        - urlSecret: {name: glerp-healthchecks-ping, key: url}
           sendResolved: false
-{{- end }}
 {{- end }}

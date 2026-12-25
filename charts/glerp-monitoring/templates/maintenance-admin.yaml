@@ -18,8 +18,7 @@ Nothing to set by hand:
   - Grafana token: ESO's Grafana generator makes the service account and token once, from
     Grafana's admin login, in Rancher Monitoring's namespace; a Kubernetes-provider store
     copies only the token here.
-  - Silences go to the Alertmanager that delivers this cluster's alerts (production's, through
-    the intake route, on other clusters), limited to this cluster.
+  - Silences go to this cluster's Alertmanager, limited to this cluster (a cluster matcher).
 */ -}}
 ---
 apiVersion: v1
@@ -256,12 +255,6 @@ spec:
               valueFrom: {secretKeyRef: {name: {{ $grafanaSecret }}, key: GRAFANA_TOKEN}}
             - name: AM_URL
               value: {{ $ma.alertmanagerUrl | quote }}
-            {{- with $ma.alertmanagerAuthSecret }}
-            - name: AM_USERNAME
-              valueFrom: {secretKeyRef: {name: {{ . }}, key: username}}
-            - name: AM_PASSWORD
-              valueFrom: {secretKeyRef: {name: {{ . }}, key: password}}
-            {{- end }}
             - name: CLUSTER
               value: {{ required "cluster.name is required" .Values.cluster.name | quote }}
             - name: AUTH_MODE

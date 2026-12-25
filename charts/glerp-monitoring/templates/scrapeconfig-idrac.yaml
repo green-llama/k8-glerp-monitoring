@@ -11,8 +11,8 @@ metadata:
   name: {{ .Release.Name }}-idrac-snmp
   namespace: {{ .Values.namespace }}
   labels:
-    {{- include "glerp-alerting-hub.labels" . | nindent 4 }}
-    {{- include "glerp-alerting-hub.prometheusRuleLabels" . | nindent 4 }}
+    {{- include "glerp-monitoring.labels" . | nindent 4 }}
+    {{- include "glerp-monitoring.prometheusRuleLabels" . | nindent 4 }}
 spec:
   jobName: idrac-snmp
   scrapeInterval: {{ .Values.snmpExporter.scrapeInterval }}

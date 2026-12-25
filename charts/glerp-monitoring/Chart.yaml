@@ -2,27 +2,36 @@
 apiVersion: v2
 name: glerp-monitoring
 description: >
-  Uptime and SLA probing for GLerp sites (Blackbox Exporter), shared VictoriaMetrics (90-day
+  Uptime and SLA probing for GLerp sites (Blackbox Exporter), VictoriaMetrics (90-day
   retention), the GLerp Grafana dashboards, customer storage alerts, security scanning (Trivy,
-  kube-bench, OWASP ZAP) and the Maintenance Window Admin. For dev and production. Alert rules
-  every cluster needs are in glerp-monitoring-agent; alert delivery, Karma and central logs
-  are in glerp-alerting-hub (production). New sites are found by labelling their Service.
+  kube-bench, OWASP ZAP), the Maintenance Window Admin, Karma, this cluster's log stores
+  (VictoriaLogs) with log alerts and a log search page, and iDRAC hardware alerts. For dev and
+  production. Alert rules and alert delivery are in glerp-monitoring-agent. New sites are found
+  by labelling their Service.
 type: application
-version: 3.0.0-rc.1
-appVersion: "3.0.0-rc.1"
+version: 3.0.0-rc.2
+appVersion: "3.0.0-rc.2"
 annotations:
   artifacthub.io/prerelease: "true"
   artifacthub.io/changes: |
     - kind: changed
-      description: "Split into three charts. Storage, node disk, Longhorn, DirectPV, backup, healthchecks and Harvester rules, their monitors and Vector moved to glerp-monitoring-agent (every cluster). Alertmanager routes, Karma, central logs, the intake route and iDRAC alerts moved to glerp-alerting-hub (production). Customer storage alerts and quotas stay here. docs/upgrade-3.0.0.md"
+      description: "Alert rules and this cluster's alert delivery (Alertmanager routes, email, Telegram for outages, the daily email, healthchecks.io) moved to glerp-monitoring-agent, which every cluster installs. Every cluster routes its own alerts and keeps its own logs: nothing is sent between dev and production. docs/upgrade-3.0.0.md"
     - kind: changed
-      description: "An upgrade that still sets moved values (alertmanager, karma, vector, longhorn, ...) stops and names them, instead of ignoring them"
+      description: "Karma, the log stores (VictoriaLogs) and log alerts, and iDRAC hardware alerts work on this cluster only: Karma reads this cluster's Alertmanager, Vector on this cluster fills its stores"
+    - kind: added
+      description: "Log search page: VictoriaLogs' own search UI behind the sign-in, one hostname per store (victoriaLogs.ui.hosts). Only its page and query API (/select/) are reachable through it"
+    - kind: added
+      description: "Log intake (ingest.*), off by default, for systems with no log store of their own: log writes only, a password per sender generated into Vault, a public name"
+    - kind: changed
+      description: "Log stores sized from dev's log volume: vlogs 50Gi (90 days), vlogs-audit 20Gi (365 days)"
+    - kind: changed
+      description: "An upgrade that still sets moved or renamed values (alertmanager, emailDigest, vector, longhorn, karma.ingress, ...) stops and names them, instead of ignoring them"
     - kind: changed
       description: "cluster.name is required (the old default gl-dev2 is gone). It is the cluster label on every alert and the cluster of maintenance-window silences, the same in every chart on the cluster"
     - kind: changed
-      description: "Maintenance Admin needs nothing set by hand: sign-in is the Google sign-in (X-Forwarded-User from google-mfa; a NetworkPolicy lets only Traefik reach the pod), and ESO's Grafana generator makes its Grafana token. maintenanceAdmin.grafanaToken and auth.password are removed; auth.mode basic is a fallback with a password ESO generates into Vault"
+      description: "Maintenance Admin needs nothing set by hand: sign-in is the Google sign-in (X-Forwarded-User from google-mfa; a NetworkPolicy lets only Traefik reach the pod), and ESO's Grafana generator makes its Grafana token from Rancher Monitoring's grafana-admin Secret (Rancher's Grafana needs basic sign-in turned on). maintenanceAdmin.grafanaToken and auth.password are removed; auth.mode basic is a fallback with a password ESO generates into Vault"
     - kind: changed
-      description: "Maintenance windows record who scheduled them, and their silences are limited to this cluster and go to the Alertmanager that delivers its alerts (production's, through the intake route, on other clusters)"
+      description: "Maintenance windows record who scheduled them, and their silences are limited to this cluster"
     - kind: fixed
       description: "Deleting a maintenance window now expires its Alertmanager silence. The server called a path Alertmanager doesn't have (DELETE /api/v2/silences/<id>), so the silence ran to its end time"
 keywords:
@@ -38,6 +47,9 @@ keywords:
   - kube-bench
   - owasp-zap
   - maintenance
+  - karma
+  - victorialogs
+  - logs
   - glerp
   - erpnext
 icon: https://raw.githubusercontent.com/green-llama/helm-charts/main/icons/glerp-monitoring.svg

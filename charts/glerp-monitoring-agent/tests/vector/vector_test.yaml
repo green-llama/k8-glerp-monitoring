@@ -84,6 +84,15 @@ tests:
           kubernetes.pod_namespace: cattle-system
           kubernetes.container_name: rancher-audit-log
     no_outputs_from: [k8s_system]
+  - name: excluded container (vector.excludeContainers) is dropped
+    inputs:
+      - insert_at: k8s_system
+        type: log
+        log_fields:
+          message: "scrape ok"
+          kubernetes.pod_namespace: cattle-monitoring-system
+          kubernetes.container_name: pushprox-client
+    no_outputs_from: [k8s_system]
   - name: Rancher audit event keeps allow-listed metadata only
     inputs:
       - insert_at: rancher_audit_shape

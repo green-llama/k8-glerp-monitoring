@@ -1,16 +1,27 @@
 {{- /*
-3.0.0 moved alert rules and alert delivery to glerp-monitoring-agent and glerp-alerting-hub.
-Settings for them left in this release's values would be ignored without a word, so stop
-instead and name them. docs/upgrade-3.0.0.md
+3.0.0 moved alert rules and this cluster's alert delivery to glerp-monitoring-agent, and
+renamed a few settings. Settings left behind would be ignored without a word, so stop instead
+and name them. docs/upgrade-3.0.0.md
 */}}
 {{- $moved := list }}
-{{- range $k := list "alertmanager" "emailDigest" "healthchecks" "harvester" "karma" "snmpExporter" "victoriaLogs" "ingest" "vector" "longhorn" "directpv" }}
+{{- range $k := list "alertmanager" "emailDigest" "healthchecks" "harvester" "vector" "longhorn" "directpv" }}
 {{- if hasKey $.Values $k }}{{ $moved = append $moved $k }}{{ end }}
 {{- end }}
 {{- range $k := list "longhornNodeWarningPct" "longhornNodeCriticalPct" "longhornVolumeDegradedFor" "directpvDriveWarningPct" "nodeFilesystemWarningPct" "nodeFilesystemCriticalPct" }}
 {{- if hasKey $.Values.alerts $k }}{{ $moved = append $moved (printf "alerts.%s" $k) }}{{ end }}
 {{- end }}
+{{- if hasKey .Values.karma "publicUrl" }}{{ $moved = append $moved "karma.publicUrl (now alertmanager.consoleUrl)" }}{{ end }}
 {{- with $moved }}
-{{- fail (printf "glerp-monitoring 3.0.0: these settings moved to glerp-monitoring-agent (every cluster) or glerp-alerting-hub (production): %s. Remove them from this release's values and set them in those charts. docs/upgrade-3.0.0.md" (join ", " .)) }}
+{{- fail (printf "glerp-monitoring 3.0.0: these settings moved to glerp-monitoring-agent: %s. Remove them from this release's values and set them in the agent. docs/upgrade-3.0.0.md" (join ", " .)) }}
+{{- end }}
+{{- $renamed := list }}
+{{- range $k, $new := dict "ingress" "karma.host, karma.middlewares and tlsSecretName" "alertmanagers" "karma.alertmanagerUrl (this cluster's Alertmanager)" "existingConfigSecret" "nothing (the chart builds the config)" }}
+{{- if hasKey $.Values.karma $k }}{{ $renamed = append $renamed (printf "karma.%s → %s" $k $new) }}{{ end }}
+{{- end }}
+{{- range $k, $new := dict "basicAuthSecret" "generated passwords in Vault (ingest.senders)" "tlsSecretName" "tlsSecretName" "metrics" "nothing (the intake takes logs only)" }}
+{{- if hasKey $.Values.ingest $k }}{{ $renamed = append $renamed (printf "ingest.%s → %s" $k $new) }}{{ end }}
+{{- end }}
+{{- with $renamed }}
+{{- fail (printf "glerp-monitoring 3.0.0: these settings were renamed or removed: %s. docs/upgrade-3.0.0.md" (join "; " .)) }}
 {{- end }}
 {{- $_ := required "cluster.name is required: this cluster's name, the cluster label on every alert (the same in every chart on the cluster)" .Values.cluster.name }}

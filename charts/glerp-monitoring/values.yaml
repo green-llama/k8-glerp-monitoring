@@ -1,5 +1,5 @@
-# glerp-monitoring 3.x chart values. Alert rules and delivery: glerp-monitoring-agent and
-# glerp-alerting-hub (docs/upgrade-3.0.0.md).
+# glerp-monitoring 3.x chart values: dev and production. Alert rules and this cluster's alert
+# delivery are in glerp-monitoring-agent (docs/upgrade-3.0.0.md).
 # Override these in the Rancher GUI when installing the chart.
 # All cluster-specific settings are here — no values are hardcoded in templates.
 
@@ -142,18 +142,16 @@ maintenanceAdmin:
             kubernetes.io/metadata.name: traefik-system
   # Internal Grafana URL (default works with Rancher Monitoring)
   grafanaUrl: "http://rancher-monitoring-grafana.cattle-monitoring-system.svc.cluster.local"
-  # Grafana's admin login (Rancher's Secret, in prometheusNamespace). ESO uses it once to make
-  # the service account glerp-maintenance-admin (Editor) and its token.
+  # Grafana's admin login (Rancher Monitoring's Secret, in prometheusNamespace). ESO uses it
+  # once to make the service account glerp-maintenance-admin (Editor) and its token. Rancher's
+  # Grafana must accept it on its API: in Rancher Monitoring's values,
+  # grafana.grafana.ini.auth.basic.enabled: true (it is false by default).
   grafanaAdmin:
     user: admin
-    secret: rancher-monitoring-grafana
+    secret: grafana-admin
     passwordKey: admin-password
-  # The Alertmanager that delivers this cluster's alerts, where silences must go.
-  # Production: the local one (default). Other clusters: production's, through the intake
-  # route, e.g. https://ingest.greenllama.tech/alertmanager with alertmanagerAuthSecret set to
-  # the intake client Secret from glerp-monitoring-agent (glerp-ingest-client).
+  # This cluster's Alertmanager, where its silences go.
   alertmanagerUrl: "http://rancher-monitoring-alertmanager.cattle-monitoring-system.svc.cluster.local:9093"
-  alertmanagerAuthSecret: ""
   # TLS Secret in traefik-system holding the wildcard cert.
   tlsSecretName: "letsencrypt-greenllama-tech-tls"
   # Google MFA middleware reference (must exist in traefik-system).
@@ -161,13 +159,96 @@ maintenanceAdmin:
     name: "google-mfa"
     namespace: "traefik-system"
 
-# ── ESO stores (Maintenance Admin basic mode) ─────────────────────────────────
-# ExternalSecret keys: <mount>/data/<path>/...; PushSecret writes with pushStore.
+# ── ESO: Secrets generated into this cluster's Vault and read back ────────────
+# Read with readStore (ExternalSecret keys: <mount>/data/<path>/...); written once with
+# pushStore (PushSecret, IfNotExists: an existing value is never overwritten). Under <path>/:
+#   maintenance-admin      password    basic sign-in mode only
+#   ingest-<sender>        password    log intake, one per sender
+#   idrac-snmp-username    username    iDRAC SNMPv3
+#   idrac-snmp-password    password    iDRAC SNMPv3
 eso:
   readStore: vault-backend
   pushStore: vault-pushwriter
   mount: secret
   path: glerp-monitoring
+  refreshInterval: 1h
+
+# ── Karma: the alert console for this cluster's Alertmanager ─────────────────
+karma:
+  enabled: false
+  image: ghcr.io/prymitive/karma:v0.134
+  host: ""                   # e.g. alerts.greenllama.tech; dev: alerts.dev.greenllama.tech
+  middlewares:               # the sign-in in front of it
+    - {name: google-mfa, namespace: traefik-system}
+  authHeader: X-Forwarded-User   # who made a silence; set by the sign-in middleware
+  alertmanagerUrl: http://rancher-monitoring-alertmanager.cattle-monitoring-system.svc:9093
+  defaultFilters:
+    - "alertname!=Watchdog"
+    - "alertname!=HealthchecksPing"
+    - "alertname!=InfoInhibitor"
+  resources:
+    requests: {cpu: 10m, memory: 32Mi}
+    limits: {memory: 128Mi}
+
+# ── Logs: this cluster's VictoriaLogs stores ─────────────────────────────────
+# Vector (glerp-monitoring-agent) sends to http://<release>-<store>.<namespace>.svc:9428.
+# Logs can contain client content: the volumes are on an encrypted StorageClass. docs/logging.md
+victoriaLogs:
+  enabled: false
+  image: victoriametrics/victoria-logs:v1.56.0
+  storageClass: longhorn-crypto-mariadb-rwo
+  # Safety net: the oldest data goes before the volume fills, whatever the retention.
+  maxDiskUsagePercent: 85
+  stores:
+    - name: vlogs            # pod and system logs
+      retention: 90d
+      size: 50Gi             # sized from dev's log volume (docs/logging.md, "Sizing")
+    - name: vlogs-audit      # Kubernetes and Rancher API audit, SSH and sudo
+      retention: 365d
+      size: 20Gi
+  resources:
+    requests: {cpu: 50m, memory: 128Mi}
+    limits: {memory: 1Gi}
+  # Log search page: VictoriaLogs' own search UI, one hostname per store, behind the sign-in.
+  ui:
+    hosts: {}                # e.g. {vlogs: logs.greenllama.tech, vlogs-audit: logs-audit.greenllama.tech}
+    middlewares:
+      - {name: google-mfa, namespace: traefik-system}
+    # The sign-in's callback path on each host (traefik-forward-auth: /_oauth). The sign-in
+    # middleware answers it; without it, signing in could end on a 404. "" to leave it out.
+    signInCallbackPath: /_oauth
+  # Alerts from logs, sent to this cluster's Alertmanager.
+  alerts:
+    enabled: false
+    image: victoriametrics/vmalert:v1.159.0
+    store: vlogs-audit
+    alertmanagerUrl: http://rancher-monitoring-alertmanager.cattle-monitoring-system.svc:9093
+    builtinRules: true       # failed SSH logins, root SSH login, Secret/RBAC changes by people
+    sshFailuresPer5m: 10
+    rules: []                # extra vmalert groups (type: vlogs); group by cluster so alerts carry it
+
+# ── Log intake: for systems with no log store of their own ───────────────────
+# The Rancher management cluster and Harvester, if they send their logs here (a separate
+# decision). HTTPS with a generated password per sender, log writes only, public name.
+ingest:
+  enabled: false
+  host: ""                   # e.g. ingest.greenllama.tech
+  senders: [management, harvester]
+
+# ── Server hardware: iDRAC over SNMPv3 (production) ──────────────────────────
+# The SNMPv3 user and password are generated into Vault; set them on each iDRAC once
+# (docs/idrac-snmp.md). Never in values.
+snmpExporter:
+  enabled: false
+  image: prom/snmp-exporter:v0.31.0
+  credentialsSecret: idrac-snmp-credentials
+  scrapeInterval: 60s
+  scrapeTimeout: 50s
+  targets: []
+  #  - {name: ds730-0, address: <idrac address>}
+  resources:
+    requests: {cpu: 10m, memory: 32Mi}
+    limits: {memory: 128Mi}
 
 # ── Customer list ──────────────────────────────────────────────────────────────
 # OPTIONAL — only needed if you want per-customer Longhorn soft-cap quota alerts.
@@ -220,6 +301,9 @@ reportPort: ""                # non-standard HTTPS port only (e.g. "10443" for d
 externalDnsTarget: ""         # e.g. pec.greenllama.tech — triggers external-dns Cloudflare record
 ingressEntrypoint: "websecure"
 ingressNamespace: "traefik-system"
+# TLS Secret in ingressNamespace for this chart's routes (report server, Karma, log search,
+# intake). Dev: its *.dev.greenllama.tech wildcard Secret.
+tlsSecretName: "letsencrypt-greenllama-tech-tls"
 
 # GLerp web app scan targets — one ZAP CronJob created per entry.
 scanTargets: []

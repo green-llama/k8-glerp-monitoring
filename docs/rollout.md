@@ -1,0 +1,333 @@
+# Runbook: alerting and logs per cluster (glerp-monitoring 3.0.0, two charts)
+
+The steps of Change Management task **huns8akihk** (approved 2026-12-24), in order: dev first, then production the same day. Comment on the task as each step is done. What changes and why: [upgrade-3.0.0.md](upgrade-3.0.0.md).
+
+Alerting may miss alerts or send duplicates during these steps. The owner accepted that for this rollout: no clients use the clusters yet, and someone watches throughout.
+
+**Conventions**
+- **Vault paths.** One path has three spellings:
+  - the Vault CLI writes `secret/glerp-monitoring/smtp`;
+  - an ExternalSecret key is `secret/data/glerp-monitoring/smtp`;
+  - a PushSecret `remoteKey` is `glerp-monitoring/smtp` (ESO adds the mount).
+
+  The charts already use the right one; this matters only for commands you type.
+- **Placeholders.** `<...>` is a value to fill in. Never put a password, token or ping URL in values, cards or evidence files.
+- **Rancher.**
+  - Chart values are changed in Apps, Installed Apps, the release, Upgrade, Edit YAML.
+  - A new chart is installed from Apps, Charts, the `green-llama` repository.
+  - The release candidates appear only with pre-release versions shown (user avatar, Preferences, Helm Charts: Include Prerelease Versions).
+- **Releases.** `glerp-monitoring` (as today) and `glerp-monitoring-agent` (new), both in the `glerp-monitoring` namespace.
+- **Where commands run.** Kubernetes commands run on a server node of the cluster, as for the earlier checks.
+
+## 0. Checks before any change
+
+### What section 0 found (2026-12-24, on huns8akihk)
+
+On both clusters:
+- ESO 2.5.0, with the stores `vault-backend` (read) and `vault-pushwriter` (write), usable from any namespace.
+- Alertmanager's matcher strategy is None. Without it only alerts labelled with Rancher Monitoring's namespace would be routed.
+- Prometheus's ScrapeConfig selector is `release: rancher-monitoring`.
+- Traefik 3.6.2, with a Service on `externalTrafficPolicy: Cluster` and no host networking.
+- Pods with host paths, as Vector needs, are admitted in `glerp-monitoring`.
+- The encrypted StorageClasses use one cluster-wide key, so new log volumes need nothing extra.
+- Rancher's Grafana keeps its admin login in the Secret `grafana-admin`. It refuses that login on its API (`[auth.basic] enabled = false`).
+
+Production only:
+- external-dns publishes every route name under greenllama.tech. There is no wildcard record.
+- The receiver Secrets are `alertmanager-smtp-secret` (`smtp_auth_password`) and `telegram-alertmanager-secret` (`bot_token`).
+
+### Gating checks (read-only)
+
+Run on each cluster, paste the output back, and wait for the review before step 1. Nothing here changes anything. The value listing prints names only, except `cluster.*` and Maintenance Admin's host settings. The Grafana check prints only whether the password is the chart default.
+
+**Dev** (output also in `/tmp/dev-gate-3.0.txt`):
+
+```bash
+{
+cat > /tmp/valnames.py <<'PY'
+import json, sys
+cfg = json.load(sys.stdin).get("config") or {}
+show = ("cluster.", "maintenanceAdmin.hostname", "maintenanceAdmin.externalDnsTarget", "maintenanceAdmin.port", "maintenanceAdmin.tlsSecretName")
+def walk(d, p=""):
+    for k in sorted(d):
+        v, path = d[k], p + k
+        if isinstance(v, dict) and v:
+            walk(v, path + ".")
+        else:
+            print(path + ("=" + json.dumps(v) if path.startswith(show) else ""))
+walk(cfg)
+PY
+echo "== G1 Grafana admin: Secret and keys, user name, password still the chart default?"
+kubectl -n cattle-monitoring-system get deploy rancher-monitoring-grafana --request-timeout=10s -o jsonpath='{range .spec.template.spec.containers[?(@.name=="grafana")].env[*]}{.name} {.valueFrom.secretKeyRef.name}/{.valueFrom.secretKeyRef.key}{"\n"}{end}' | grep ADMIN
+kubectl -n cattle-monitoring-system get secret grafana-admin --request-timeout=10s -o go-template='keys: {{range $k, $v := .data}}{{$k}} {{end}}{{"\n"}}user: {{index .data "admin-user" | base64decode}}{{"\n"}}password: {{if eq (index .data "admin-password" | base64decode) "prom-operator"}}the chart default (prom-operator){{else}}changed from the default{{end}}{{"\n"}}'
+echo "== G2 Grafana basic sign-in today"
+kubectl -n cattle-monitoring-system get cm rancher-monitoring-grafana --request-timeout=10s -o jsonpath='{.data.grafana\.ini}' | grep -A1 'auth.basic'
+echo "== G3 Receiver Secrets: key names only"
+for s in alertmanager-smtp-secret telegram-alertmanager-secret; do printf '%s: ' $s; kubectl -n cattle-monitoring-system get secret $s --request-timeout=10s -o go-template='{{range $k, $v := .data}}{{$k}} {{end}}{{"\n"}}' 2>&1; done
+echo "== G4 glerp-monitoring values today: names only"
+kubectl -n glerp-monitoring get secret -l owner=helm,name=glerp-monitoring,status=deployed --request-timeout=10s -o jsonpath='{.items[0].data.release}' | base64 -d | base64 -d | gunzip | python3 /tmp/valnames.py
+echo "== G5 TLS Secrets in traefik-system; dev names in DNS"
+kubectl -n traefik-system get secret --request-timeout=10s --field-selector type=kubernetes.io/tls -o custom-columns=NAME:.metadata.name
+for h in alerts.dev.greenllama.tech logs.dev.greenllama.tech made-up-name-g5.dev.greenllama.tech; do n=$(getent ahostsv4 $h | awk 'NR==1{print $1}'); printf '%-40s node: %s\n' $h "${n:--}"; done
+echo "== G6 Longhorn space per node, and its scheduling settings"
+kubectl -n longhorn-system get nodes.longhorn.io --request-timeout=10s -o go-template='{{range .items}}{{.metadata.name}}:{{range $d, $s := .status.diskStatus}} max={{$s.storageMaximum}} available={{$s.storageAvailable}} scheduled={{$s.storageScheduled}}{{end}}{{"\n"}}{{end}}'
+kubectl -n longhorn-system get settings.longhorn.io storage-over-provisioning-percentage storage-minimal-available-percentage --request-timeout=10s -o custom-columns=NAME:.metadata.name,VALUE:.value
+echo "== G7 external-dns on dev (secrets filtered)"
+for d in $(kubectl get deploy -A --no-headers --request-timeout=10s -o custom-columns=NS:.metadata.namespace,NAME:.metadata.name | awk '/external-dns|ddns/ {print $1 "/" $2}'); do
+  echo "$d"; kubectl -n ${d%/*} get deploy ${d#*/} --request-timeout=10s -o jsonpath='{range .spec.template.spec.containers[0].args[*]}  {@}{"\n"}{end}{range .spec.template.spec.containers[0].env[*]}  {.name}={.value}{"\n"}{end}' | grep -v -i -E 'key|secret|token|password|auth'
+done
+} 2>&1 | tee /tmp/dev-gate-3.0.txt
+```
+
+**Production:** the same block without G3, G5 and G7 (section 0 answered them), and with the output in `/tmp/prod-gate-3.0.txt`.
+
+**Vault, on each cluster's own Vault** (wherever you normally use the vault CLI; policies hold no secrets):
+
+```bash
+vault read -field=token_policies auth/kubernetes/role/eso-pushwriter
+vault read -field=token_policies auth/kubernetes/role/eso-universal-reader
+vault policy read <each policy those two name>
+```
+
+What the answers decide:
+- **G1:** the user name for `maintenanceAdmin.grafanaAdmin.user` (default `admin`). If the password is still the chart default, it is changed before step 1.1: with basic sign-in, anyone who can reach Grafana inside the cluster could use its API as admin with it.
+- **G2:** `enabled = false` today; step 1.1 turns it on.
+- **G3:** which receiver Secrets dev has, so `importExisting` imports only those.
+- **G4:**
+  - `cluster.name`: if set today, keep it; it labels the cluster's alerts.
+  - Which value blocks move to the agent.
+  - Maintenance Admin's host settings.
+  - Whether `tlsSecretName` is set.
+- **G5:** dev's wildcard TLS Secret (`tlsSecretName`), and whether `*.dev.greenllama.tech` has a wildcard record (the made-up name resolves). Without one, `alerts.dev`, `logs.dev` and `logs-audit.dev` each need a record.
+- **G6:** room for the two log volumes. They are 50Gi and 20Gi with two replicas each on the encrypted class, so 140Gi scheduled.
+- **G7:** whether external-dns runs on dev, and for which names.
+- **Vault:**
+  - The write role needs `create`, `read` and `update` on `secret/data/glerp-monitoring/*` and `secret/metadata/glerp-monitoring/*`.
+  - The read role needs `read` on `secret/data/glerp-monitoring/*`.
+  - A policy that falls short is extended first, as a Vault change under this task.
+
+## 1. Dev
+
+### 1.1 Grafana basic sign-in (Rancher Monitoring)
+
+1. In Rancher, on the dev cluster: Apps, Installed Apps, `rancher-monitoring`, Upgrade (same version), Edit YAML.
+2. Under `grafana:` and `grafana.ini:`, find `auth.basic`, and set:
+
+   ```yaml
+   grafana:
+     grafana.ini:
+       auth.basic:
+         enabled: true
+   ```
+
+3. Keep everything else. Grafana restarts.
+
+Check, which shows `enabled = true`:
+
+```bash
+kubectl -n cattle-monitoring-system get cm rancher-monitoring-grafana --request-timeout=10s -o jsonpath='{.data.grafana\.ini}' | grep -A1 'auth.basic'
+```
+
+Back-out: set it back to `false`.
+
+### 1.2 Install glerp-monitoring-agent 1.0.0-rc.2
+
+In Rancher, on the dev cluster: Apps, Charts, `glerp-monitoring-agent`, version `1.0.0-rc.2`, namespace `glerp-monitoring`, name `glerp-monitoring-agent`. Values:
+
+```yaml
+cluster:
+  name: <G4's cluster.name>
+alertmanager:
+  # As in glerp-monitoring's values today (Edit YAML there), without passwordSecret and botTokenSecret
+  email: {smarthost: <as today>, from: <as today>, to: <as today>, authUsername: <as today>, requireTLS: true}
+  telegram: {enabled: <as today>, chatId: <as today>}
+  consoleUrl: https://alerts.dev.greenllama.tech:10443
+  importExisting:
+    smtp: {enabled: true}
+    telegram: {enabled: <true if G3 lists telegram-alertmanager-secret>}
+vector:
+  enabled: true
+  sink:
+    generalUrl: http://glerp-monitoring-vlogs.glerp-monitoring.svc:9428
+    auditUrl: http://glerp-monitoring-vlogs-audit.glerp-monitoring.svc:9428
+```
+
+Also copy, unchanged from glerp-monitoring's values, each of these that G4 lists:
+- `emailDigest`
+- `longhorn`
+- `directpv`, without `podSelectorKey` and `podSelectorValue` (no longer used)
+- `alerts.longhornNode*`, `alerts.longhornVolumeDegradedFor`, `alerts.directpvDriveWarningPct`, `alerts.nodeFilesystem*`
+- `glerpIssue`
+
+Vector starts before its stores exist (step 1.3). It holds the logs in its buffer and sends them once the stores are up.
+
+Check:
+
+```bash
+kubectl -n cattle-monitoring-system get externalsecret,pushsecret,alertmanagerconfig --request-timeout=10s
+kubectl -n cattle-monitoring-system logs deploy/rancher-monitoring-operator --since=10m --request-timeout=10s | grep -i alertmanagerconfig | tail -5
+kubectl -n glerp-monitoring get pods -l app.kubernetes.io/instance=glerp-monitoring-agent --request-timeout=10s
+```
+
+- The ExternalSecrets show `SecretSynced` and the PushSecrets `Synced`, within a minute.
+- Two AlertmanagerConfigs are listed: 2.x's `glerp-monitoring` and the agent's `glerp-monitoring-agent`. The operator logs no error for the agent's.
+- A Vector pod runs on every node.
+- Each alert may be emailed twice until step 1.3.
+
+Back-out: uninstall the agent (Apps, Installed Apps, `glerp-monitoring-agent`, Delete). Vault keeps the imported values.
+
+### 1.3 Upgrade glerp-monitoring to 3.0.0-rc.2
+
+Do this straight after 1.2. In Rancher, on the dev cluster: Apps, Installed Apps, `glerp-monitoring`, Upgrade, version `3.0.0-rc.2`, Edit YAML.
+
+1. Remove the blocks that moved to the agent in step 1.2: `alertmanager`, `emailDigest`, `healthchecks`, `harvester`, `vector`, `longhorn`, `directpv`, and the `alerts.*` thresholds listed there. The chart stops and names any that are left.
+2. Remove `maintenanceAdmin.grafanaToken` and `maintenanceAdmin.auth.password`, and any old `karma.*` keys (the chart names those too).
+3. Keep `cluster.name`, and add:
+
+   ```yaml
+   tlsSecretName: <G5's dev wildcard Secret>
+   karma:
+     enabled: true
+     host: alerts.dev.greenllama.tech
+   victoriaLogs:
+     enabled: true
+     ui:
+       hosts:
+         vlogs: logs.dev.greenllama.tech
+         vlogs-audit: logs-audit.dev.greenllama.tech
+     alerts:
+       enabled: true
+   ```
+
+4. If G1 showed an admin user other than `admin`, also set `maintenanceAdmin.grafanaAdmin.user: <user>`.
+
+Check:
+
+```bash
+kubectl -n cattle-monitoring-system get alertmanagerconfig,externalsecret --request-timeout=10s
+kubectl -n glerp-monitoring get externalsecret,pods,pvc --request-timeout=10s
+```
+
+- Only the agent's AlertmanagerConfig is left.
+- `glerp-monitoring-maintenance-admin-grafana` shows `SecretSynced` in both namespaces. That is Maintenance Admin's Grafana token, made by ESO.
+- `glerp-monitoring-vlogs-0`, `glerp-monitoring-vlogs-audit-0`, `glerp-monitoring-karma-*` and `glerp-monitoring-vmalert-logs-*` are Running.
+- `data-glerp-monitoring-vlogs-0` and `data-glerp-monitoring-vlogs-audit-0` are Bound on `longhorn-crypto-mariadb-rwo`.
+
+Back-out:
+1. Rancher, `glerp-monitoring`, Rollback to the 2.7.0-rc.1 revision.
+2. Uninstall the agent (step 1.2).
+
+The two log volumes stay until their PVCs are deleted.
+
+### 1.4 Check it works (dev)
+
+1. **Email.** Send a test alert into dev's Alertmanager:
+
+   ```bash
+   kubectl -n cattle-monitoring-system exec alertmanager-rancher-monitoring-alertmanager-0 -c alertmanager --request-timeout=20s -- \
+     amtool alert add --alertmanager.url=http://localhost:9093 alertname=RolloutTest alert_type=test severity=warning cluster=<cluster.name> \
+     --annotation=summary="3.0 rollout test" --annotation=description="Ignore: checking email after the 3.0 upgrade"
+   ```
+
+   - It reaches the address in the agent's values within a minute, with the subject `[GLerp <cluster.name>] RolloutTest`.
+   - It resolves by itself after 5 minutes.
+   - To test Telegram, run the same with `page=telegram severity=critical`. That sends to the group, so only on purpose.
+2. **Karma.** Open `https://alerts.dev.greenllama.tech:10443`.
+   - After the Google sign-in you see RolloutTest and dev's open alerts.
+   - Silence RolloutTest for 5 minutes: the silence names you as its author. Then expire it.
+3. **Maintenance Admin.** It opens without a second password.
+   - Schedule a 10-minute window for one site. Its silence shows in Karma, limited to `cluster=<cluster.name>`.
+   - Delete the window: the silence is expired.
+4. **Log search.** Open `https://logs.dev.greenllama.tech:10443`, which opens the search page.
+   - `* | stats by (log_source, namespace) count()` over the last 15 minutes lists the system namespaces.
+   - At `https://logs-audit.dev.greenllama.tech:10443`, a failed SSH login on a node shows within a minute under `{log_source="auth"} "Failed password"`.
+   - Kubernetes API audit (`{log_source="k8s-audit"}`) stays empty until RKE2 audit logging is turned on (later).
+5. **Daily email.** It arrives at the next `emailDigest.schedule` time (14:00 UTC by default), with the subject `[GLerp <cluster.name>] Email digest: <n> open`.
+
+Comment on huns8akihk with what was done and the checks' results. No addresses or secrets.
+
+## 2. Production
+
+The same as dev, with production's names. Production goes from 2.6.1 straight to 3.0.0, so it also takes 2.7.0's changes ([upgrade-2.7.0.md](upgrade-2.7.0.md)):
+- Telegram gets outages only.
+- The DirectPV drive alert may fire on its first evaluation.
+
+### 2.1 Grafana basic sign-in
+
+As in step 1.1, on production.
+
+### 2.2 Install the agent
+
+As in step 1.2, with:
+
+```yaml
+cluster:
+  name: <G4's cluster.name; if unset, prod-pec-cluster>
+alertmanager:
+  email: {smarthost: <as today>, from: <as today>, to: <as today>, authUsername: <as today>, requireTLS: true}
+  telegram: {enabled: <as today>, chatId: <as today>}
+  consoleUrl: https://alerts.greenllama.tech
+  importExisting:
+    smtp: {enabled: true}
+    telegram: {enabled: true}      # section 0: telegram-alertmanager-secret exists
+vector:
+  enabled: true
+  sink:
+    generalUrl: http://glerp-monitoring-vlogs.glerp-monitoring.svc:9428
+    auditUrl: http://glerp-monitoring-vlogs-audit.glerp-monitoring.svc:9428
+```
+
+Also copy the moved blocks from glerp-monitoring's values that G4 lists, as on dev.
+
+### 2.3 Upgrade glerp-monitoring to 3.0.0-rc.2
+
+As in step 1.3, from 2.6.1, with:
+
+```yaml
+karma:
+  enabled: true
+  host: alerts.greenllama.tech
+victoriaLogs:
+  enabled: true
+  ui:
+    hosts:
+      vlogs: logs.greenllama.tech
+      vlogs-audit: logs-audit.greenllama.tech
+  alerts:
+    enabled: true
+```
+
+- `tlsSecretName` keeps its default, `letsencrypt-greenllama-tech-tls`.
+- external-dns publishes the three new names within a few minutes, as for every route under greenllama.tech.
+
+Back-out: Rollback to the 2.6.1 revision, then uninstall the agent.
+
+### 2.4 Check it works
+
+As in step 1.4, at `https://alerts.greenllama.tech`, `https://logs.greenllama.tech` and `https://logs-audit.greenllama.tech`.
+
+## 3. After a day of normal email on each cluster
+
+On each cluster:
+1. In the agent's values, set `alertmanager.importExisting.smtp.enabled: false` and `alertmanager.importExisting.telegram.enabled: false`. The receiver Secrets keep coming from Vault.
+2. Delete the hand-made Secrets:
+
+   ```bash
+   kubectl -n cattle-monitoring-system delete secret alertmanager-smtp-secret telegram-alertmanager-secret --request-timeout=10s
+   ```
+
+3. In Grafana (Administration, Service accounts), delete the old service account that Maintenance Admin used in 2.x. The new one is `glerp-maintenance-admin`.
+4. Comment on huns8akihk.
+
+Then close the old production upgrade task to 2.7.0 (458isg7rb3): 3.0 replaces it.
+
+## Later, each its own step and approval
+
+- **healthchecks.io.**
+  1. Make one check per cluster, named as its `cluster.name`, with period 5 minutes and grace 10.
+  2. Put its ping URL in that cluster's Vault, at a hidden prompt and without a newline (Vault would keep one):
+     `read -rs -p 'URL: ' V; echo; printf %s "$V" | vault kv put secret/glerp-monitoring/healthchecks url=-; unset V`
+  3. Set `healthchecks.enabled: true` in the agent.
+- **iDRAC hardware alerts** on production: `snmpExporter`, see [idrac-snmp.md](idrac-snmp.md).
+- **The Rancher management cluster and Harvester.** The decision is still open ([harvester.md](harvester.md)).
+- **RKE2 API audit logging** (SOC 2 G-10), which fills `{log_source="k8s-audit"}`.

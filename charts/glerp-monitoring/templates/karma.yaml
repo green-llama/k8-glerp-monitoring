@@ -6,10 +6,10 @@ metadata:
   name: {{ $name }}
   namespace: {{ .Values.namespace }}
   labels:
-    {{- include "glerp-alerting-hub.labels" . | nindent 4 }}
+    {{- include "glerp-monitoring.labels" . | nindent 4 }}
 data:
   karma.yaml: |
-    {{- include "glerp-alerting-hub.karmaConfig" . | nindent 4 }}
+    {{- include "glerp-monitoring.karmaConfig" . | nindent 4 }}
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -17,7 +17,7 @@ metadata:
   name: {{ $name }}
   namespace: {{ .Values.namespace }}
   labels:
-    {{- include "glerp-alerting-hub.labels" . | nindent 4 }}
+    {{- include "glerp-monitoring.labels" . | nindent 4 }}
     app.kubernetes.io/component: karma
 spec:
   replicas: 1
@@ -31,7 +31,7 @@ spec:
         app.kubernetes.io/name: karma
         app.kubernetes.io/instance: {{ .Release.Name }}
       annotations:
-        checksum/config: {{ include "glerp-alerting-hub.karmaConfig" . | sha256sum }}
+        checksum/config: {{ include "glerp-monitoring.karmaConfig" . | sha256sum }}
     spec:
       automountServiceAccountToken: false
       securityContext:
@@ -69,7 +69,7 @@ metadata:
   name: {{ $name }}
   namespace: {{ .Values.namespace }}
   labels:
-    {{- include "glerp-alerting-hub.labels" . | nindent 4 }}
+    {{- include "glerp-monitoring.labels" . | nindent 4 }}
 spec:
   selector:
     app.kubernetes.io/name: karma
@@ -83,17 +83,17 @@ apiVersion: traefik.io/v1alpha1
 kind: IngressRoute
 metadata:
   name: {{ $name }}
-  namespace: {{ $.Values.routes.namespace }}
-  {{- with $.Values.karma.externalDnsTarget }}
+  namespace: {{ $.Values.ingressNamespace }}
+  {{- with $.Values.externalDnsTarget }}
   annotations:
-    # external-dns makes the public record, as for Maintenance Admin.
+    # Only where external-dns needs telling (the report server uses the same value).
     external-dns.alpha.kubernetes.io/hostname: {{ $.Values.karma.host }}
     external-dns.alpha.kubernetes.io/target: {{ . }}
   {{- end }}
   labels:
-    {{- include "glerp-alerting-hub.labels" $ | nindent 4 }}
+    {{- include "glerp-monitoring.labels" $ | nindent 4 }}
 spec:
-  entryPoints: [{{ $.Values.routes.entryPoint }}]
+  entryPoints: [{{ $.Values.ingressEntrypoint }}]
   routes:
     - match: Host(`{{ . }}`)
       kind: Rule
@@ -106,6 +106,6 @@ spec:
           namespace: {{ $.Values.namespace }}
           port: 80
   tls:
-    secretName: {{ $.Values.routes.tlsSecretName }}
+    secretName: {{ $.Values.tlsSecretName }}
 {{- end }}
 {{- end }}

@@ -2,18 +2,17 @@
 
 What every GLerp cluster runs for alerting:
 - the alert rules its own Prometheus evaluates, and the recording rules the dashboards read
-- Vector for central logs
-- the settings that send its alerts to the central Alertmanager on production
+- its own alert delivery: email by severity, Telegram for outages, the daily email, the healthchecks.io ping
+- Vector, for the cluster's logs
 
-It is one of three charts (glerp-monitoring 3.0):
+Each cluster routes its own alerts with its own Alertmanager (Rancher Monitoring). Nothing is sent to another cluster.
 
 | Chart | Installed on |
 |---|---|
-| **glerp-monitoring-agent** (this chart) | every cluster: dev, production and the Rancher management cluster through Rancher Apps; Harvester rendered and applied with kubectl |
-| glerp-monitoring | dev and production: site probes, dashboards, Maintenance Admin, security scans |
-| [glerp-alerting-hub](../glerp-alerting-hub/README.md) | production: where every cluster's alerts are routed and delivered |
+| **glerp-monitoring-agent** (this chart) | every cluster: dev and production through Rancher Apps; later the Rancher management cluster, and Harvester rendered and applied with kubectl |
+| [glerp-monitoring](https://github.com/green-llama/k8-glerp-monitoring/blob/main/README.md) | dev and production: site probes, dashboards, Maintenance Admin, security scans, Karma, the log stores and log search, iDRAC alerts |
 
-Upgrading from glerp-monitoring 2.x: [docs/upgrade-3.0.0.md](https://github.com/green-llama/k8-glerp-monitoring/blob/main/docs/upgrade-3.0.0.md).
+Upgrading from glerp-monitoring 2.x: [docs/upgrade-3.0.0.md](https://github.com/green-llama/k8-glerp-monitoring/blob/main/docs/upgrade-3.0.0.md). The rollout: [docs/rollout.md](https://github.com/green-llama/k8-glerp-monitoring/blob/main/docs/rollout.md).
 
 ## What it holds
 
@@ -21,15 +20,16 @@ Upgrading from glerp-monitoring 2.x: [docs/upgrade-3.0.0.md](https://github.com/
 |---|---|
 | storage | `NodeFilesystemSpaceWarning`, `NodeFilesystemSpaceCritical`, `NodeFilesystemMetricsMissing`; Longhorn `LonghornNodeStorageHigh`, `LonghornNodeStorageCritical`, `LonghornDiskStorageHigh`, `LonghornDiskStorageCritical`, `LonghornVolumeFaulted`, `LonghornVolumeDegraded`; `DirectPVDriveSpaceWarning` |
 | daily email | `EtcdSnapshotMissed`, `VeleroBackupFailed`, `VeleroBackupMissed`, `VeleroNeverSucceeded`, `RancherBackupMissed`, `BackupsNotMeasured`, `JobStuck`, `JobFailed`, `ScheduledJobOverdue`, `PodStuckStarting`, `VolumeNearlyFull`, and the weekly `AlertingWorks` |
-| dead-man switch | `HealthchecksPing`, always firing |
+| dead-man switch | `HealthchecksPing`, always firing (when `healthchecks.enabled`) |
 | Harvester | `HarvesterHostDown` (Harvester render only) |
 
 It also holds:
-- Recording rules for the Disks, storage and capacity dashboards.
-- Monitors for Longhorn, DirectPV and Velero.
+- an AlertmanagerConfig with this cluster's routes and receivers;
+- recording rules for the Disks, storage and capacity dashboards;
+- monitors for Longhorn, DirectPV and Velero;
 - Vector (off until enabled).
 
-Every rule sets `alert_type` and `cluster` (from `cluster.name`), so the central Alertmanager can route the alert and every message names the cluster. The thresholds are in `alerts`.
+Every rule sets `alert_type` and `cluster` (from `cluster.name`), so the routes can pick it up and every message names the cluster. The thresholds are in `alerts`.
 
 ## Install shapes
 
@@ -37,60 +37,114 @@ Every rule sets `alert_type` and `cluster` (from `cluster.name`), so the central
 
 | Cluster | How | Values beyond the defaults |
 |---|---|---|
-| production | Rancher Apps, namespace `glerp-monitoring` | `cluster.name`, `directpv.enabled: true`. No forwarding: production's Prometheus already sends to the central Alertmanager. |
-| dev | Rancher Apps, namespace `glerp-monitoring` | `cluster.name: devl-pec-cluster`, `directpv.enabled: true`, `forwarding.enabled: true`, `ingestClient: {username: dev, eso: {enabled: true}}` |
-| Rancher management | Rancher Apps on the `local` cluster, namespace `cattle-monitoring-system` | `namespace: cattle-monitoring-system`, `emailDigest.rancherBackup: true`, `forwarding.enabled: true`, `ingestClient.username: management` (Secret made by hand) |
-| Harvester | rendered with `helm template` and applied with kubectl (no Helm releases on the appliance) | [docs/harvester.md](https://github.com/green-llama/k8-glerp-monitoring/blob/main/docs/harvester.md) |
+| dev, production | Rancher Apps, namespace `glerp-monitoring` | `cluster.name`, `alertmanager.*`, `directpv.enabled: true`, Vector to the cluster's own stores ([rollout](https://github.com/green-llama/k8-glerp-monitoring/blob/main/docs/rollout.md)) |
+| Rancher management (decision pending) | Rancher Apps on the `local` cluster, namespace `cattle-monitoring-system` | `namespace: cattle-monitoring-system`, `eso.enabled: false`, `emailDigest.rancherBackup: true`, Secrets by hand |
+| Harvester (decision pending) | rendered with `helm template` and applied with kubectl (no Helm releases on the appliance) | `eso.enabled: false`, `harvester.enabled: true`, `longhorn.enabled: false`, Secrets by hand ([docs/harvester.md](https://github.com/green-llama/k8-glerp-monitoring/blob/main/docs/harvester.md)) |
 
-The daily email's schedule (`emailDigest.schedule`) must match the hub's.
+## Before installing
 
-## Alert forwarding (every cluster but production)
+- Rancher Monitoring, with Alertmanager's `alertmanagerConfigMatcherStrategy` set to `None` (the install notes show how). Otherwise the operator limits the routes to alerts labelled with its own namespace, and nothing GLerp is delivered.
+- With `eso.enabled` (the default): External Secrets Operator, with two ClusterSecretStores on this cluster's Vault:
+  - a read store (`eso.readStore`, default `vault-backend`), whose role may read `secret/data/glerp-monitoring/*`;
+  - a write store (`eso.pushStore`, default `vault-pushwriter`), used only by `importExisting`. Its role may `create`, `read` and `update` `secret/data/glerp-monitoring/*` and `secret/metadata/glerp-monitoring/*`.
 
-With `forwarding.enabled`, the chart makes a Secret `glerp-alert-forwarding` in Rancher Monitoring's namespace. It holds a Prometheus Alertmanager entry: production's intake route, with basic auth read from a mounted file. Alerts that arrive without a `cluster` label get `cluster.name`.
+## Alert delivery
 
-Prometheus uses the Secret once Rancher Monitoring's values say so. Prometheus restarts once.
+| What | Goes to |
+|---|---|
+| every GLerp alert (`alert_type` set) | email; critical repeats every 2 h, warning every 4 h, info weekly |
+| outages (rules labelled `page: telegram`) | also Telegram, and Slack if enabled: a short message with the alert, site or server, cluster, start time, and the Karma link (`alertmanager.consoleUrl`) |
+| the daily email (`alert_type: emaildigest`) | one email at `emailDigest.schedule`, listing everything open |
+| the weekly check (`alert_type: heartbeat`) | one email on `emailDigest.heartbeatDay`: alerting works |
+| `HealthchecksPing` | this cluster's healthchecks.io check, every `healthchecks.pingEvery` |
 
-```yaml
-prometheus:
-  prometheusSpec:
-    secrets: [glerp-ingest-client]
-    additionalAlertManagerConfigsSecret: {name: glerp-alert-forwarding, key: alertmanagers.yaml}
+Alerts without `alert_type` (Watchdog, Rancher's built-in alerts) aren't emailed; Karma shows them.
+
+**Email.** Set `alertmanager.email` (`smarthost`, `from`, `to`, `authUsername`). The password is in Vault at `smtp`. With Gmail and 2-Step Verification it must be an App Password, and `from` must be the account that owns it (or a verified "Send mail as" alias). Using the recipient mailbox as the login fails with `535 Username and Password not accepted`.
+
+**Telegram.** For a new bot:
+1. Message `@BotFather` on Telegram, send `/newbot`, and keep the bot token.
+2. Add the bot to the group, and get the group's chat ID (add `@userinfobot` to the group). Group IDs are negative numbers.
+3. Put the token in Vault (see "Putting a value by hand"): property `bot_token` at `secret/glerp-monitoring/telegram`.
+4. Set `alertmanager.telegram: {enabled: true, chatId: <chat id>}`.
+
+**Slack**, if wanted:
+1. Make an incoming webhook (Slack, Manage apps, Incoming Webhooks) for the channel.
+2. Put its URL in Vault (see "Putting a value by hand"): property `webhook_url` at `secret/glerp-monitoring/slack`.
+3. Set `alertmanager.slack: {enabled: true, channel: "#alerts"}`.
+
+The operator accepts the AlertmanagerConfig only once every Secret it names exists. While the SMTP Secret is missing, it skips the whole config and logs why.
+
+## Secrets
+
+No password, token or URL goes in values. With `eso.enabled`, they live in this cluster's Vault under `secret/glerp-monitoring/` (`eso.mount`, `eso.path`), and ESO makes the Kubernetes Secrets in Rancher Monitoring's namespace:
+
+| Vault path | Property | Gets there by | Kubernetes Secret (key) |
+|---|---|---|---|
+| `smtp` | `password` | imported once, or put by hand | `glerp-alerting-smtp` (`password`) |
+| `telegram` | `bot_token` | imported once, or put by hand | `glerp-alerting-telegram` (`bot_token`) |
+| `slack` | `webhook_url` | imported once, or put by hand | `glerp-alerting-slack` (`webhook_url`) |
+| `healthchecks` | `url` | put by hand | `glerp-healthchecks-ping` (`url`) |
+
+**Imported values.** `alertmanager.importExisting` copies the cluster's existing hand-made Secrets (from glerp-monitoring 2.x) into Vault, with a PushSecret:
+- The copy is made once (`updatePolicy: IfNotExists`), and a value already in Vault wins.
+- The PushSecret never deletes from Vault (`deletionPolicy: None`).
+- The defaults are 2.x's Secret names: `alertmanager-smtp-secret`/`smtp_auth_password`, `telegram-alertmanager-secret`/`bot_token`, `slack-alertmanager-secret`/`webhook_url`.
+
+Turn the import off after the first install, then delete the old Secrets.
+
+**Putting a value by hand.** Never put it on the command line, where it would stay in the shell history. Read it at a hidden prompt, and hand it to Vault on standard input without a newline. Vault keeps whatever it reads, so a pasted value followed by Enter would be stored with a newline and fail to sign in.
+
+```bash
+read -rs -p 'Value: ' V; echo; printf %s "$V" | vault kv put secret/glerp-monitoring/smtp password=-; unset V
 ```
 
-The cluster's own Alertmanager stays as Rancher installs it and routes nothing for GLerp.
+The same with `telegram bot_token=-`, `slack webhook_url=-` or `healthchecks url=-`. `vault kv put` replaces every property at that path; these paths hold one each.
 
-If production can't be reached, Prometheus keeps sending the alerts again until it can. This cluster's healthchecks.io check goes red meanwhile, and production's does too if its Alertmanager is down.
+ESO reads Vault again every `eso.refreshInterval` (1 hour). To pick up a change now:
 
-## The intake password
+```bash
+kubectl -n cattle-monitoring-system annotate externalsecret glerp-alerting-smtp force-sync="$(date +%s)" --overwrite
+```
 
-Forwarding, Vector and Harvester's remote write sign in with this cluster's sender name and password. They read them from a Secret `glerp-ingest-client` (keys `username` and `password`). The password is generated once in production's Vault by glerp-alerting-hub, and each cluster gets a copy:
+## Without Vault
 
-- **With ESO and its own Vault** (dev): copy the password once into this cluster's Vault, at `secret/glerp-monitoring/ingest-<username>`. Then set `ingestClient.eso.enabled: true`. The chart's ExternalSecret makes the Secret in both namespaces.
-- **Without Vault** (management, Harvester): create the Secret once, from production's Vault, in Rancher Monitoring's namespace.
+On a cluster without Vault (the Rancher management cluster, Harvester), set `eso.enabled: false` and make the Secrets yourself, in Rancher Monitoring's namespace, before installing. Each value is read at a hidden prompt and passed on standard input without a newline, so it never appears on a command line:
 
-The commands are in the hub's README, under "Senders".
+```bash
+s() { read -rs -p "$1: " V; echo; printf %s "$V" | kubectl -n cattle-monitoring-system create secret generic "$1" --from-file="$2"=/dev/stdin; unset V; }
+s glerp-alerting-smtp password
+s glerp-alerting-telegram bot_token      # if Telegram is on
+s glerp-healthchecks-ping url            # if healthchecks is on
+```
 
-## Central logs (Vector)
+## healthchecks.io
+
+1. In healthchecks.io, make a check for this cluster, named as its `cluster.name`. Period: `healthchecks.pingEvery` (5 minutes); grace: twice that.
+2. Put its ping URL in Vault as property `url` at `secret/glerp-monitoring/healthchecks` (see "Putting a value by hand"), or, without Vault, in the Secret `glerp-healthchecks-ping`, key `url`.
+3. Set `healthchecks.enabled: true`.
+
+The ping has its own small AlertmanagerConfig, so a missing URL stops only the ping: the check goes red, and email and Telegram carry on.
+
+## Logs (Vector)
 
 ```yaml
 vector:
   enabled: true
   sink:
-    # production: the hub's stores in the cluster, no password
-    generalUrl: http://glerp-alerting-hub-vlogs.glerp-monitoring.svc:9428
-    auditUrl: http://glerp-alerting-hub-vlogs-audit.glerp-monitoring.svc:9428
-    # other clusters, through the intake route:
-    # generalUrl: https://ingest.greenllama.tech/vlogs
-    # auditUrl: https://ingest.greenllama.tech/vlogs-audit
-    # basicAuthSecret: glerp-ingest-client
+    # dev and production: the cluster's own stores (glerp-monitoring), no password
+    generalUrl: http://glerp-monitoring-vlogs.glerp-monitoring.svc:9428
+    auditUrl: http://glerp-monitoring-vlogs-audit.glerp-monitoring.svc:9428
 ```
 
 Vector runs on every node and collects:
-- logs of the platform namespaces in `vector.namespaces`
-- the Kubernetes audit log, on control-plane nodes
-- SSH and sudo from the journal
+- logs of the platform namespaces in `vector.namespaces`, except the containers in `vector.excludeContainers` (default `pushprox-client`, which writes a line per scrape);
+- the Kubernetes audit log, on control-plane nodes;
+- SSH and sudo from the journal.
 
-Every event gets a `cluster` field. Client application logs are not collected. Vector needs host paths, so its namespace must allow privileged pods. More in [docs/logging.md](https://github.com/green-llama/k8-glerp-monitoring/blob/main/docs/logging.md).
+Every event gets a `cluster` field. Client application logs are not collected. Vector sends one request per sink every `vector.batchSeconds` (10 s), and buffers up to `vector.bufferBytes` per node on disk while a store is unreachable. It needs host paths, so its namespace must allow privileged pods.
+
+A cluster without stores of its own can send only its audit and sign-in logs to another cluster's log intake: `auditUrl: https://<intake host>/vlogs-audit`, `basicAuthSecret` (a Secret with `username` and `password`), and no `generalUrl`. Whether the management cluster and Harvester do this is not decided yet. More in [docs/logging.md](https://github.com/green-llama/k8-glerp-monitoring/blob/main/docs/logging.md).
 
 ## Tests
 

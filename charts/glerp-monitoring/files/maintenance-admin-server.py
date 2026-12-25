@@ -31,8 +31,6 @@ ADMIN_USER    = os.environ.get("ADMIN_USERNAME", "")
 ADMIN_PASS    = os.environ.get("ADMIN_PASSWORD", "")
 # The Alertmanager that delivers this cluster's alerts. On clusters other than production it
 # is production's, through the intake route, with this cluster's intake user and password.
-AM_USERNAME   = os.environ.get("AM_USERNAME", "")
-AM_PASSWORD   = os.environ.get("AM_PASSWORD", "")
 # This cluster's name: every silence is limited to it, so a window here never silences
 # another cluster's alerts in the shared Alertmanager.
 CLUSTER       = os.environ.get("CLUSTER", "")
@@ -195,9 +193,6 @@ def grafana(method, path, body=None):
 
 def alertmanager(method, path, body=None):
     hdrs = {}
-    if AM_USERNAME:
-        cred = base64.b64encode(f"{AM_USERNAME}:{AM_PASSWORD}".encode()).decode()
-        hdrs["Authorization"] = f"Basic {cred}"
     if body is not None:
         hdrs["Content-Type"] = "application/json"
         body = json.dumps(body)

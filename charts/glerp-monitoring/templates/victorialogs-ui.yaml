@@ -1,0 +1,59 @@
+{{- if and .Values.victoriaLogs.enabled .Values.victoriaLogs.ui.hosts }}
+{{- $ui := .Values.victoriaLogs.ui }}
+{{- $stores := list }}
+{{- range .Values.victoriaLogs.stores }}{{ $stores = append $stores .name }}{{ end }}
+{{- range $store, $host := $ui.hosts }}
+{{- if not (has $store $stores) }}
+{{- fail (printf "victoriaLogs.ui.hosts: there is no store named %q (stores: %s)" $store (join ", " $stores)) }}
+{{- end }}
+{{- end }}
+{{- /*
+Log search page: VictoriaLogs' own search UI (vmui), one hostname per store, behind the sign-in
+middleware. Only what the page needs is routed: "/" (sent on to the page) and /select/, where
+the page and the query API live (vmui v1.56 calls nothing else; it takes the server address
+from its own URL), plus the sign-in's callback path, which the sign-in middleware answers
+itself. Writes (/insert/), /metrics and /internal/ are not reachable this way.
+*/}}
+---
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: {{ .Release.Name }}-vlogs-ui-home
+  namespace: {{ .Values.namespace }}
+  labels:
+    {{- include "glerp-monitoring.labels" . | nindent 4 }}
+spec:
+  # "/" only: every other path is left alone.
+  redirectRegex:
+    regex: '^(https?://[^/]+)/?$'
+    replacement: '${1}/select/vmui/'
+{{- range $store, $host := $ui.hosts }}
+---
+apiVersion: traefik.io/v1alpha1
+kind: IngressRoute
+metadata:
+  name: {{ $.Release.Name }}-{{ $store }}-ui
+  namespace: {{ $.Values.ingressNamespace }}
+  {{- with $.Values.externalDnsTarget }}
+  annotations:
+    external-dns.alpha.kubernetes.io/hostname: {{ $host }}
+    external-dns.alpha.kubernetes.io/target: {{ . }}
+  {{- end }}
+  labels:
+    {{- include "glerp-monitoring.labels" $ | nindent 4 }}
+spec:
+  entryPoints: [{{ $.Values.ingressEntrypoint }}]
+  routes:
+    - match: Host(`{{ $host }}`) && (Path(`/`) || PathPrefix(`/select/`){{ with $ui.signInCallbackPath }} || Path(`{{ . }}`){{ end }})
+      kind: Rule
+      middlewares:
+        {{- with $ui.middlewares }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+        - {name: {{ $.Release.Name }}-vlogs-ui-home, namespace: {{ $.Values.namespace }}}
+      services:
+        - {name: {{ $.Release.Name }}-{{ $store }}, namespace: {{ $.Values.namespace }}, port: 9428}
+  tls:
+    secretName: {{ $.Values.tlsSecretName }}
+{{- end }}
+{{- end }}

@@ -7,10 +7,10 @@ INSTALL — Namespace and secrets (before helm install)
   # Create the namespace (or use --create-namespace on the helm install command)
   kubectl create namespace {{ .Values.namespace }}
 
-  # Alert rules and alert delivery are in two other charts (3.0.0):
-  #   glerp-monitoring-agent  every cluster: storage, node, backup rules; Vector; forwarding
-  #   glerp-alerting-hub      production only: Alertmanager routes, Karma, logs, intake
-  # This chart: site probes and SLA, VictoriaMetrics, dashboards, scans, Maintenance Admin.
+  # Alert rules and this cluster's alert delivery are in glerp-monitoring-agent (3.0.0),
+  # which every cluster installs. This chart (dev and production): site probes and SLA,
+  # VictoriaMetrics, dashboards, scans, Maintenance Admin, Karma, the log stores and log
+  # search, and iDRAC alerts.
 
   # Install
   helm upgrade --install {{ .Release.Name }} green-llama/glerp-monitoring \
@@ -117,3 +117,41 @@ Verify targets are UP
   kubectl get servicemonitor,podmonitor -n {{ .Values.namespace }} --request-timeout=5s
 
 Check Prometheus UI → Status → Targets for longhorn, directpv, minio, and blackbox entries.
+{{- if or .Values.maintenanceAdmin.enabled .Values.karma.enabled .Values.victoriaLogs.enabled }}
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+Alert console, logs and Maintenance Admin (behind the Google sign-in)
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+{{- /* The cluster's non-standard HTTPS port, if any (dev: 10443), from the settings that have one. */}}
+{{- $p := "" }}
+{{- with .Values.reportPort }}{{ $p = toString . }}{{ end }}
+{{- if not $p }}{{ with .Values.maintenanceAdmin.port }}{{ $p = toString . }}{{ end }}{{ end }}
+{{- $port := ternary (printf ":%s" $p) "" (ne $p "") }}
+{{- with .Values.karma }}{{ if .enabled }}
+
+  Karma (this cluster's alerts):   https://{{ .host }}{{ $port }}
+{{- end }}{{ end }}
+{{- if and .Values.victoriaLogs.enabled .Values.victoriaLogs.ui.hosts }}
+{{- range $store, $host := .Values.victoriaLogs.ui.hosts }}
+  Log search ({{ $store }}):{{ repeat (int (max 1 (sub 19 (len $store)))) " " }}https://{{ $host }}{{ $port }}
+{{- end }}
+{{- end }}
+{{- if .Values.maintenanceAdmin.enabled }}
+  Maintenance Admin:               https://{{ .Values.maintenanceAdmin.hostname }}{{ with .Values.maintenanceAdmin.port }}:{{ . }}{{ end }}
+{{- end }}
+
+Secrets made by ESO, all should show SecretSynced / Synced:
+
+  kubectl get externalsecret,pushsecret -n {{ .Values.namespace }} --request-timeout=5s
+{{- if .Values.maintenanceAdmin.enabled }}
+  kubectl get externalsecret -n {{ .Values.prometheusNamespace }} --request-timeout=5s
+
+Maintenance Admin's Grafana token needs basic sign-in on Rancher's Grafana (Rancher
+Monitoring values: grafana.grafana.ini.auth.basic.enabled: true).
+{{- end }}
+{{- if .Values.victoriaLogs.enabled }}
+
+Logs arrive once glerp-monitoring-agent's Vector sends to
+  http://{{ .Release.Name }}-<store>.{{ .Values.namespace }}.svc:9428
+{{- end }}
+{{- end }}

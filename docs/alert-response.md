@@ -1,10 +1,10 @@
 # Alert response standard
 
-How Green Llama staff receive, acknowledge and follow up on infrastructure alerts, from glerp-monitoring 2.7.0 on (3.0: one Alertmanager for every cluster). It applies to the dev, production and Rancher management clusters and to Harvester.
+How Green Llama staff receive, acknowledge and follow up on infrastructure alerts, from glerp-monitoring 2.7.0 on (3.0: each cluster delivers its own). It applies to the dev, production and Rancher management clusters and to Harvester.
 
 ## Where alerts go
 
-Production's Alertmanager (glerp-alerting-hub) is the only thing that sends notifications, for every cluster: the other clusters send their alerts to it. Karma shows everything from every cluster in one place, and every message names the cluster.
+Each cluster's own Alertmanager sends its notifications (glerp-monitoring-agent's routes). Each of dev and production has its own Karma ([karma.md](karma.md)), and every message names the cluster.
 
 | What | Telegram group | Email | Karma |
 |---|---|---|---|
@@ -16,9 +16,9 @@ Production's Alertmanager (glerp-alerting-hub) is the only thing that sends noti
 | Rancher's built-in Kubernetes alerts (no `alert_type` label) | – | – | yes |
 | "Alerting works" heartbeat | – | weekly email | hidden by default |
 
-"Our rules" means the rules in glerp-monitoring, glerp-monitoring-agent and glerp-alerting-hub, which all carry `alert_type` and `cluster` labels: sites, internet, storage, backups, Harvester, server hardware, and alerts from logs.
+"Our rules" means the rules in glerp-monitoring and glerp-monitoring-agent, which all carry `alert_type` and `cluster` labels: sites, internet, storage, backups, Harvester, server hardware, and alerts from logs.
 
-**If alerting itself stops**, healthchecks.io notices. Every cluster has a check there, which production's Alertmanager pings every 5 minutes from that cluster's always-firing `HealthchecksPing`. When a cluster's pings stop, healthchecks.io notifies the Telegram group and email on its own. That happens when the cluster, its Prometheus, the intake route or production's Alertmanager is down.
+**If alerting itself stops**, healthchecks.io notices (once it is turned on: `healthchecks.enabled` in the agent). Every cluster has its own check there, which the cluster's own Alertmanager pings every 5 minutes from its always-firing `HealthchecksPing`. When a cluster's pings stop, healthchecks.io notifies the Telegram group and email on its own. That happens when the cluster, its Prometheus or its Alertmanager is down.
 
 When the ISP is down, that cluster's per-site alerts are held back, so only one "internet down" alert goes out.
 

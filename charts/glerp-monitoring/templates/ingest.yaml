@@ -1,0 +1,67 @@
+{{- if .Values.ingest.enabled }}
+{{- if not .Values.victoriaLogs.enabled }}
+{{- fail "ingest.enabled needs victoriaLogs.enabled: the intake only writes logs into this cluster's stores" }}
+{{- end }}
+{{- $host := required "ingest.host is required" .Values.ingest.host }}
+{{- $ns := .Values.namespace }}
+{{- /*
+Log intake for systems that keep no log store of their own (the Rancher management cluster,
+Harvester): /<store>/insert/... into this cluster's VictoriaLogs stores. Nothing can be read
+through it. HTTPS with basic auth: one generated password per sender (eso-ingest.yaml).
+
+A public name, published by external-dns like every other route. The passwords are the
+protection: Traefik here can't tell callers apart by address (its Service uses
+externalTrafficPolicy Cluster), so an address filter would not work, and hiding the name
+would not stop anyone who sends it to the public address.
+*/}}
+---
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: {{ .Release.Name }}-ingest-auth
+  namespace: {{ $ns }}
+  labels:
+    {{- include "glerp-monitoring.labels" . | nindent 4 }}
+spec:
+  basicAuth:
+    secret: {{ .Release.Name }}-ingest-htpasswd
+    removeHeader: true
+---
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: {{ .Release.Name }}-ingest-strip
+  namespace: {{ $ns }}
+  labels:
+    {{- include "glerp-monitoring.labels" . | nindent 4 }}
+spec:
+  stripPrefixRegex:
+    regex: ["^/[a-z-]+"]
+---
+apiVersion: traefik.io/v1alpha1
+kind: IngressRoute
+metadata:
+  name: {{ .Release.Name }}-ingest
+  namespace: {{ .Values.ingressNamespace }}
+  {{- with .Values.externalDnsTarget }}
+  annotations:
+    external-dns.alpha.kubernetes.io/hostname: {{ $host }}
+    external-dns.alpha.kubernetes.io/target: {{ . }}
+  {{- end }}
+  labels:
+    {{- include "glerp-monitoring.labels" . | nindent 4 }}
+spec:
+  entryPoints: [{{ .Values.ingressEntrypoint }}]
+  routes:
+    {{- range $store := .Values.victoriaLogs.stores }}
+    - match: Host(`{{ $host }}`) && PathPrefix(`/{{ $store.name }}/insert/`)
+      kind: Rule
+      middlewares:
+        - {name: {{ $.Release.Name }}-ingest-auth, namespace: {{ $ns }}}
+        - {name: {{ $.Release.Name }}-ingest-strip, namespace: {{ $ns }}}
+      services:
+        - {name: {{ $.Release.Name }}-{{ $store.name }}, namespace: {{ $ns }}, port: 9428}
+    {{- end }}
+  tls:
+    secretName: {{ .Values.tlsSecretName }}
+{{- end }}
