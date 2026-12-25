@@ -7,7 +7,7 @@
 | **glerp-monitoring-agent** 1.0.0 | every cluster: dev and production; later the Rancher management cluster (Rancher Apps) and Harvester (rendered, applied with kubectl) | the alert rules the cluster's Prometheus evaluates (storage, node disks, Longhorn, DirectPV, backups and jobs for the daily email, the healthchecks.io ping, Harvester hosts), the recording rules the dashboards read, **the cluster's own alert delivery** (email by severity, Telegram for outages, the daily email, healthchecks.io), and Vector |
 | **glerp-monitoring** 3.0.0 | dev and production | site probes and SLA, VictoriaMetrics, dashboards, customer storage alerts, security scans, Maintenance Admin, report server, **Karma, the log stores with log alerts and the log search page, iDRAC hardware alerts** |
 
-Release candidates: `glerp-monitoring 3.0.0-rc.3` and `glerp-monitoring-agent 1.0.0-rc.7`. Rancher lists them only with pre-release versions shown (user avatar, Preferences, Helm Charts: Include Prerelease Versions). The step-by-step rollout, with checks and back-outs, is [rollout.md](rollout.md) (Change Management task huns8akihk).
+Release candidates: `glerp-monitoring 3.0.0-rc.3` and `glerp-monitoring-agent 1.0.0-rc.8`. Rancher lists them only with pre-release versions shown (user avatar, Preferences, Helm Charts: Include Prerelease Versions). The step-by-step rollout, with checks and back-outs, is [rollout.md](rollout.md) (Change Management task huns8akihk).
 
 rc.1 sent every cluster's alerts and logs to production through a third chart, glerp-alerting-hub. That design was dropped before anyone installed it:
 - an intake reachable only from the office can't be enforced with this Traefik;

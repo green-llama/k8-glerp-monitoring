@@ -140,7 +140,7 @@ vector:
 Vector runs on every node and collects:
 - logs of the platform namespaces in `vector.namespaces`, except the containers in `vector.excludeContainers` (default `pushprox-client`, which writes a line per scrape);
 - the Kubernetes audit log, on control-plane nodes;
-- SSH and sudo from the journal.
+- Sign-in and privilege lines from the journal: the syslog facilities auth and authpriv (SSH, sudo, su, PAM, logind).
 
 Every event gets a `cluster` field. Client application logs are not collected: Vector watches only the pods in `vector.namespaces` (plus `cattle-system`, for Rancher's audit log), so it never opens other namespaces' log files. Pod log lines over `vector.maxLineBytes` (256 KiB) are cut, with a `..TRUNCATED` suffix. Vector runs `vector.threads` (2) worker threads and copies only the namespace, pod, container and node names onto each line, so its memory doesn't grow with the node's size or labels. Vector sends one request per sink every `vector.batchSeconds` (10 s), and buffers up to `vector.bufferBytes` per node on disk while a store is unreachable. It needs host paths, so its namespace must allow privileged pods. It runs with the SELinux type `spc_t`: with a container's own type, SELinux stops it writing its checkpoint directory on the node and reading the node's logs.
 

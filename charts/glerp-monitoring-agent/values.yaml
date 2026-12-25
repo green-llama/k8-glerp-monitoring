@@ -133,7 +133,11 @@ vector:
     path: /var/lib/rancher/rke2/server/logs/audit.log   # present on control-plane nodes only
   journald:
     enabled: true
-    identifiers: [sshd, sudo, su]
+    # Syslog facilities read from each node's journal: auth (4) and authpriv (10), the lines
+    # /var/log/secure holds (SSH sign-ins, sudo, su, PAM, logind). By facility, not program
+    # name: OpenSSH 9.8+ (EL9's 9.9p1) logs sign-ins as sshd-session, which a list of names
+    # (sshd, sudo, su) missed (dev, 2026-12-25).
+    facilities: ["4", "10"]
   # Containers whose logs are dropped: Rancher's pushprox-client writes a line per scrape,
   # about half of dev's system logs (2026-12-24).
   excludeContainers: [pushprox-client]

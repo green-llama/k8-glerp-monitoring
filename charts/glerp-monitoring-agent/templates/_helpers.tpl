@@ -182,7 +182,7 @@ sources:
   src_auth:
     type: journald
     include_matches:
-      SYSLOG_IDENTIFIER: {{ toJson $v.journald.identifiers }}
+      SYSLOG_FACILITY: {{ toJson (toStrings $v.journald.facilities) }}
   {{- end }}
 transforms:
   {{- if $general }}

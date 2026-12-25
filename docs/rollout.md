@@ -161,6 +161,8 @@ On rc.4, Vector ran, but its first start on the four worker nodes was OOM-killed
 
 On rc.5, wn04's Vector was still OOM-killed at 1Gi, seconds after opening the pod log files, on every restart. rc.6 cut joined lines at 256 KiB (`vector.maxLineBytes`), which didn't help: wn04 has no line that long. The kernel's OOM report showed the memory was Vector's own, and a local test with wn04's backlog (155 MiB) reproduced it. Vector ran a worker thread per CPU core, its buffers hold 1000 events per thread, and every buffered line carried a copy of the node's labels (110 on wn04, the GPU node) and the namespace's and pod's labels and annotations. From agent rc.7, Vector runs 2 threads (`vector.threads`) and copies only the pod fields it stores: 189 MiB instead of 940 MiB in the test.
 
+On rc.7, a failed-SSH test on wn01 reached neither the audit store nor the alert. CentOS Stream 9 now ships OpenSSH 9.9, which logs sign-ins as `sshd-session`, and Vector read only `sshd`, `sudo` and `su` from the journal. From agent rc.8, Vector reads the journal's auth and authpriv facilities (`vector.journald.facilities`), the lines `/var/log/secure` holds.
+
 ### 1.1 Grafana basic sign-in (Rancher Monitoring)
 
 1. In Rancher, on the dev cluster: Apps, Installed Apps, `rancher-monitoring`, Upgrade (same version), Edit YAML.
@@ -183,9 +185,9 @@ kubectl -n cattle-monitoring-system get cm rancher-monitoring-grafana --request-
 
 Back-out: set it back to `false`.
 
-### 1.2 Install glerp-monitoring-agent 1.0.0-rc.7
+### 1.2 Install glerp-monitoring-agent 1.0.0-rc.8
 
-In Rancher, on the dev cluster: Apps, Charts, `glerp-monitoring-agent`, version `1.0.0-rc.7`, namespace `glerp-monitoring`, name `glerp-monitoring-agent`. Values:
+In Rancher, on the dev cluster: Apps, Charts, `glerp-monitoring-agent`, version `1.0.0-rc.8`, namespace `glerp-monitoring`, name `glerp-monitoring-agent`. Values:
 
 ```yaml
 cluster:

@@ -15,7 +15,7 @@ Vector adds a `cluster` field to every event, from the agent's `cluster.name`. T
 | Store | Holds | Kept | Volume |
 |---|---|---|---|
 | `vlogs` | pod logs from the system namespaces (`vector.namespaces`: kube-system, Rancher, Longhorn, Velero, Traefik, Vault, ESO, cert-manager, Istio, glerp-monitoring), less `vector.excludeContainers` | 90 days | 50Gi |
-| `vlogs-audit` | Kubernetes API audit log (control-plane nodes, once RKE2 writes one); sshd, sudo and su from each node's journal | 1 year | 20Gi |
+| `vlogs-audit` | Kubernetes API audit log (control-plane nodes, once RKE2 writes one); sign-in and privilege lines from each node's journal (syslog facilities auth and authpriv: SSH, sudo, su, PAM, logind) | 1 year | 20Gi |
 
 VictoriaLogs has one retention period per instance, which is why there are two stores. Each store also deletes its oldest data before its volume is 85 % full (`victoriaLogs.maxDiskUsagePercent`), whatever the retention.
 
@@ -49,7 +49,7 @@ The largest after `pushprox-client`:
 
 What that means for the volumes:
 - **`vlogs`:** 90 days at 2.4 GiB a day is about 216 GiB of raw text. VictoriaLogs typically stores repetitive system logs at a tenth of that or less, so about 20 to 25 GiB. 50Gi leaves room for bursts, growth and production's own mix.
-- **`vlogs-audit`:** SSH and sudo lines are few. The API audit log, once on, is metadata only. 20Gi for a year is generous.
+- **`vlogs-audit`:** sign-in lines are usually few; a host exposed to password guessing can log thousands a day, still small for this store. The API audit log, once on, is metadata only. 20Gi for a year is generous.
 
 After a week, check how full each volume is (Grafana, Disks dashboard, or `kubectl -n glerp-monitoring exec glerp-monitoring-vlogs-0 -- df -h /data`). If a volume needs more room, expand its PVC; Longhorn supports that. `victoriaLogs.stores[].size` only applies to new volumes.
 

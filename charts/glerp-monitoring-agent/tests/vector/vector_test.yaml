@@ -35,8 +35,9 @@ tests:
           message: "Failed password for invalid user admin from 203.0.113.5 port 52144 ssh2"
           timestamp: "2026-12-24T00:00:00Z"
           host: ds730-0
-          SYSLOG_IDENTIFIER: sshd
-          _CMDLINE: "sshd: unknown [priv]"
+          SYSLOG_IDENTIFIER: sshd-session
+          SYSLOG_FACILITY: "10"
+          _CMDLINE: "sshd-session: unknown [priv]"
           _PID: "4242"
     outputs:
       - extract_from: auth_shape
@@ -44,7 +45,7 @@ tests:
           - type: vrl
             source: |
               assert_eq!(.log_source, "auth")
-              assert_eq!(.program, "sshd")
+              assert_eq!(.program, "sshd-session")
               assert_eq!(.host, "ds730-0")
               assert!(!exists(._PID))
               assert!(!exists(._CMDLINE))
