@@ -159,6 +159,8 @@ On rc.3, Vector crashed on every node: SELinux (enforcing) refused `container_t`
 
 On rc.4, Vector ran, but its first start on the four worker nodes was OOM-killed once at 512Mi. With no checkpoints yet, it read every existing pod log on the node, client pods included, before dropping what it doesn't keep. From agent rc.5, Vector watches only the pods in `vector.namespaces` (it never opens other namespaces' log files), and its memory limit is 1Gi.
 
+On rc.5, wn04's Vector was still OOM-killed at 1Gi, about a second after opening the pod log files, on every restart. The runtime splits lines over 16 KiB into partial chunks, and Vector joined them in memory without a limit. From agent rc.6, a joined line is cut at 256 KiB (`vector.maxLineBytes`).
+
 ### 1.1 Grafana basic sign-in (Rancher Monitoring)
 
 1. In Rancher, on the dev cluster: Apps, Installed Apps, `rancher-monitoring`, Upgrade (same version), Edit YAML.
@@ -181,9 +183,9 @@ kubectl -n cattle-monitoring-system get cm rancher-monitoring-grafana --request-
 
 Back-out: set it back to `false`.
 
-### 1.2 Install glerp-monitoring-agent 1.0.0-rc.5
+### 1.2 Install glerp-monitoring-agent 1.0.0-rc.6
 
-In Rancher, on the dev cluster: Apps, Charts, `glerp-monitoring-agent`, version `1.0.0-rc.5`, namespace `glerp-monitoring`, name `glerp-monitoring-agent`. Values:
+In Rancher, on the dev cluster: Apps, Charts, `glerp-monitoring-agent`, version `1.0.0-rc.6`, namespace `glerp-monitoring`, name `glerp-monitoring-agent`. Values:
 
 ```yaml
 cluster:

@@ -152,6 +152,12 @@ sources:
     # never opened, rather than read and dropped. It also keeps the first start, which reads
     # every existing log of the watched pods, within the memory limit.
     extra_namespace_label_selector: {{ printf "kubernetes.io/metadata.name in (%s)" (join "," $watched) | quote }}
+    # The runtime splits lines over 16 KiB into partial chunks, and Vector joins them in memory.
+    # Without a cap, one endless line (a progress bar redrawn with \r, a dump) grows until the
+    # pod is OOM-killed, and every restart re-reads it (dev's worker nodes, 2026-12-25). Longer
+    # lines are cut at the cap with a "..TRUNCATED" suffix.
+    max_merged_line_bytes: {{ int .Values.vector.maxLineBytes }}
+    max_merged_line_action: truncate
   {{- if $v.auditLog.enabled }}
   src_audit:
     type: file

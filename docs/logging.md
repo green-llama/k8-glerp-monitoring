@@ -24,6 +24,7 @@ VictoriaLogs has one retention period per instance, which is why there are two s
 - Request and response bodies from the audit log. Vector keeps the metadata only: who, what verb, which object, result code. It deletes `requestObject` and `responseObject` before sending, so Secret and ConfigMap contents never reach the store. This holds whatever level the cluster's audit policy logs at, and a unit test checks it.
 - Request and response bodies and headers from Rancher's audit log (management cluster only, if it ever sends). Vector keeps an allow-list of metadata fields and drops everything else. A unit test checks this too.
 - Rancher's `pushprox-client` lines (`vector.excludeContainers`): a line per scrape, nothing worth keeping.
+- The rest of a pod log line over 256 KiB (`vector.maxLineBytes`). The line is cut there, with a `..TRUNCATED` suffix. Without the cap, a container writing one endless line (a progress bar redrawn with `\r`) made Vector join it in memory until it was OOM-killed, on every restart.
 
 Both stores use the encrypted StorageClass (`victoriaLogs.storageClass`, default `longhorn-crypto-mariadb-rwo`), because logs can contain client content.
 
