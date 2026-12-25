@@ -12,50 +12,118 @@ Conventions:
 
 ## 0. Read-only checks
 
-Nothing is changed. Paste the output back for review.
+Nothing is changed. The pod in Q10 is a server-side dry run: the API server admits or refuses it and stores nothing. Run each batch on a server node of its cluster, as for earlier checks (no helm needed), and paste the output back. The management cluster's batch comes before step 8, Harvester's before step 9.
 
-**Production** (production kubeconfig):
+**Production:**
 
 ```bash
 {
+T='{{range .items}}{{if eq .metadata.name "glerp-monitoring"}}{{.metadata.namespace}}: chart {{.spec.chart.metadata.version}}
+  value names: {{with .spec.values}}{{range $k, $v := .}}{{$k}}{{if eq (printf "%T" $v) "map[string]interface {}"}}[{{range $k2, $v2 := $v}}{{$k2}} {{end}}]{{end}} {{end}}{{end}}
+  cluster: {{with .spec.values}}{{with .cluster}}{{range $k, $v := .}}{{$k}}={{$v}} {{end}}{{end}}{{end}}
+  maintenanceAdmin: {{with .spec.values}}{{with .maintenanceAdmin}}hostname={{.hostname}} externalDnsTarget={{.externalDnsTarget}}{{end}}{{end}}
+  receiver Secrets: {{with .spec.values}}{{with .alertmanager}}{{with .email}}{{with .passwordSecret}}email={{.name}}/{{.key}} {{end}}{{end}}{{with .telegram}}telegram.enabled={{.enabled}} {{with .botTokenSecret}}telegram={{.name}}/{{.key}}{{end}}{{end}}{{end}}{{end}}
+{{end}}{{end}}'
 echo "== Q1 ESO stores: ready, and which namespaces may use them"
 kubectl get clustersecretstore --request-timeout=10s -o custom-columns=NAME:.metadata.name,READY:.status.conditions[0].reason,CONDITIONS:.spec.conditions
-echo "== Q2 Vault role and mount behind the read and write stores"
-kubectl get clustersecretstore vault-backend vault-pushwriter --request-timeout=10s -o jsonpath='{range .items[*]}{.metadata.name}: path={.spec.provider.vault.path} version={.spec.provider.vault.version} authMount={.spec.provider.vault.auth.kubernetes.mountPath} role={.spec.provider.vault.auth.kubernetes.role}{"\n"}{end}'
+echo "== Q2 Vault mount, auth mount and role behind each store"
+kubectl get clustersecretstore --request-timeout=10s -o jsonpath='{range .items[*]}{.metadata.name}: path={.spec.provider.vault.path} version={.spec.provider.vault.version} authMount={.spec.provider.vault.auth.kubernetes.mountPath} role={.spec.provider.vault.auth.kubernetes.role}{"\n"}{end}'
 echo "== Q3 Alertmanager: which AlertmanagerConfigs it reads, and how it matches them"
-kubectl -n cattle-monitoring-system get alertmanager -o jsonpath='{range .items[*]}{.metadata.name} selector={.spec.alertmanagerConfigSelector} ns={.spec.alertmanagerConfigNamespaceSelector} matcher={.spec.alertmanagerConfigMatcherStrategy}{"\n"}{end}'
-echo "== Q4 Prometheus: ScrapeConfig selectors (iDRAC) and extra Alertmanagers"
-kubectl -n cattle-monitoring-system get prometheus -o jsonpath='{range .items[*]}{.metadata.name} scrapeConfigSelector={.spec.scrapeConfigSelector} scrapeConfigNs={.spec.scrapeConfigNamespaceSelector} additionalAM={.spec.additionalAlertManagerConfigs}{"\n"}{end}'
-echo "== Q5 Traefik: namespace, version, host networking, and how traffic reaches it"
+kubectl -n cattle-monitoring-system get alertmanager --request-timeout=10s -o jsonpath='{range .items[*]}{.metadata.name} selector={.spec.alertmanagerConfigSelector} ns={.spec.alertmanagerConfigNamespaceSelector} matcher={.spec.alertmanagerConfigMatcherStrategy}{"\n"}{end}'
+echo "== Q4 Prometheus: ScrapeConfig selectors, extra Alertmanagers, mounted Secrets"
+kubectl -n cattle-monitoring-system get prometheus --request-timeout=10s -o jsonpath='{range .items[*]}{.metadata.name} scrapeConfigSelector={.spec.scrapeConfigSelector} scrapeConfigNs={.spec.scrapeConfigNamespaceSelector} additionalAM={.spec.additionalAlertManagerConfigs} secrets={.spec.secrets}{"\n"}{end}'
+echo "== Q5 Traefik: image, host networking, Service type and traffic policy"
 kubectl get pods -A --request-timeout=10s -o custom-columns=NS:.metadata.namespace,NAME:.metadata.name,IMAGE:.spec.containers[0].image,HOSTNET:.spec.hostNetwork | grep -i -E '^NS|traefik'
 kubectl get svc -A --request-timeout=10s -o custom-columns=NS:.metadata.namespace,NAME:.metadata.name,TYPE:.spec.type,POLICY:.spec.externalTrafficPolicy | grep -i -E '^NS|traefik'
-echo "== Q6 external-dns: sources and filters, one argument per line"
-for d in $(kubectl get deploy -A --no-headers --request-timeout=10s -o custom-columns=NS:.metadata.namespace,NAME:.metadata.name | awk '/external-dns/ {print $1 "/" $2}'); do
-  echo "$d"; kubectl -n ${d%/*} get deploy ${d#*/} --request-timeout=10s -o jsonpath='{range .spec.template.spec.containers[0].args[*]}  {@}{"\n"}{end}' | grep -v -i -E 'key|secret|token|password'
+echo "== Q6 external-dns and DDNS: arguments and settings, secrets filtered out"
+kubectl get deploy,ds,cronjob -A --request-timeout=10s 2>&1 | grep -i -E '^NAMESPACE|external-dns|ddns'
+for d in $(kubectl get deploy -A --no-headers --request-timeout=10s -o custom-columns=NS:.metadata.namespace,NAME:.metadata.name | awk '/external-dns|ddns/ {print $1 "/" $2}'); do
+  echo "$d"; kubectl -n ${d%/*} get deploy ${d#*/} --request-timeout=10s -o jsonpath='{range .spec.template.spec.containers[0].args[*]}  {@}{"\n"}{end}{range .spec.template.spec.containers[0].env[*]}  {.name}={.value}{"\n"}{end}' | grep -v -i -E 'key|secret|token|password|auth'
 done
 echo "== Q7 Grafana admin Secret: key names only"
-kubectl -n cattle-monitoring-system get secret rancher-monitoring-grafana -o go-template='{{range $k, $v := .data}}{{$k}} {{end}}{{"\n"}}'
+kubectl -n cattle-monitoring-system get secret rancher-monitoring-grafana --request-timeout=10s -o go-template='{{range $k, $v := .data}}{{$k}} {{end}}{{"\n"}}'
 echo "== Q8 Today's receiver Secrets: key names only"
-for s in alertmanager-smtp-secret telegram-alertmanager-secret; do printf '%s: ' $s; kubectl -n cattle-monitoring-system get secret $s -o go-template='{{range $k, $v := .data}}{{$k}} {{end}}{{"\n"}}' 2>&1; done
-echo "== Q9 glerp-monitoring release: namespace, version and value names (no values)"
-helm list -A --filter '^glerp'
-NS=$(helm list -A --filter '^glerp-monitoring$' -o json | python3 -c 'import sys,json; print(json.load(sys.stdin)[0]["namespace"])')
-helm get values glerp-monitoring -n "$NS" -o json | python3 -c 'import sys,json; d=json.load(sys.stdin); print(sorted(d)); print("cluster:", sorted(d.get("cluster", {})), "maintenanceAdmin:", sorted(d.get("maintenanceAdmin", {})))'
-echo "== Q10 Namespaces: Pod Security labels"
-kubectl get ns glerp-monitoring cattle-monitoring-system --show-labels
+for s in alertmanager-smtp-secret telegram-alertmanager-secret; do printf '%s: ' $s; kubectl -n cattle-monitoring-system get secret $s --request-timeout=10s -o go-template='{{range $k, $v := .data}}{{$k}} {{end}}{{"\n"}}' 2>&1; done
+echo "== Q9 glerp releases in Rancher, and glerp-monitoring's value names (no values)"
+kubectl get apps.catalog.cattle.io -A --request-timeout=10s -o custom-columns=NS:.metadata.namespace,NAME:.metadata.name,VERSION:.spec.chart.metadata.version | grep -E '^NS|glerp'
+kubectl get apps.catalog.cattle.io -A --request-timeout=10s -o go-template="$T"
+echo "== Q10 Namespace labels, and would a pod like Vector's be admitted (dry run, nothing is created)"
+kubectl get ns glerp-monitoring cattle-monitoring-system --request-timeout=10s --show-labels
+kubectl create --dry-run=server --request-timeout=10s -o name -f - <<'EOF'
+apiVersion: v1
+kind: Pod
+metadata: {name: psa-check, namespace: glerp-monitoring}
+spec:
+  containers: [{name: c, image: busybox, volumeMounts: [{name: h, mountPath: /h, readOnly: true}]}]
+  volumes: [{name: h, hostPath: {path: /var/log}}]
+EOF
+echo "== Q11 DNS: from this node, and from public DNS"
+MA=$(kubectl get apps.catalog.cattle.io -A --request-timeout=10s -o go-template='{{range .items}}{{if eq .metadata.name "glerp-monitoring"}}{{with .spec.values}}{{with .maintenanceAdmin}}{{with .hostname}}{{.}}{{end}}{{end}}{{end}}{{end}}{{end}}')
+for h in $MA alerts.greenllama.tech logs.greenllama.tech ingest.greenllama.tech made-up-name-q11.greenllama.tech; do
+  n=$(getent ahostsv4 $h | awk 'NR==1{print $1}')
+  p=$(curl -s -m 10 -H 'accept: application/dns-json' "https://cloudflare-dns.com/dns-query?name=$h&type=A" | grep -o '"data":"[^"]*"' | cut -d'"' -f4 | tr '\n' ' ')
+  printf '%-36s node: %-16s public: %s\n' $h "${n:--}" "${p:--}"
+done
+echo "== Q12 APIs the charts use: versions served; ESO and operator images"
+for c in externalsecrets.external-secrets.io secretstores.external-secrets.io pushsecrets.external-secrets.io passwords.generators.external-secrets.io grafanas.generators.external-secrets.io alertmanagerconfigs.monitoring.coreos.com scrapeconfigs.monitoring.coreos.com middlewares.traefik.io; do
+  printf '%-46s ' $c; kubectl get crd $c --request-timeout=10s -o jsonpath='{range .spec.versions[?(@.served==true)]}{.name} {end}{"\n"}' 2>&1 | tail -1
+done
+kubectl get deploy -A --request-timeout=10s -o custom-columns=NS:.metadata.namespace,NAME:.metadata.name,IMAGE:.spec.template.spec.containers[0].image | grep -E '^NS|external-secrets|monitoring-operator'
+echo "== Q13 Encrypted StorageClasses: where the key comes from (names only)"
+kubectl get sc --request-timeout=10s -o jsonpath='{range .items[*]}{.metadata.name} encrypted={.parameters.encrypted} key-secret={.parameters.csi\.storage\.k8s\.io/provisioner-secret-name} in {.parameters.csi\.storage\.k8s\.io/provisioner-secret-namespace}{"\n"}{end}' | grep crypto
 } 2>&1 | tee /tmp/prod-checks-3.0.txt
 ```
 
-Then, in Vault (production), the policy of the role from Q2 for `vault-pushwriter`: `vault read -field=token_policies auth/<authMount>/role/<role>` and `vault policy read <policy>`. It must allow `create` and `update` on `secret/data/glerp-monitoring/*` (and `read` on `secret/metadata/glerp-monitoring/*`, which `IfNotExists` uses to look before writing). If not, extend the policy first: that is a Vault change for the same task.
+**Vault (production):** for each store Q2 lists, `vault read -field=token_policies auth/<authMount>/role/<role>`, then `vault policy read <policy>` for each policy it names. Paste the policies; they hold no secrets. `vault-pushwriter`'s must allow `create` and `update` on `secret/data/glerp-monitoring/*`, and `read` on `secret/metadata/glerp-monitoring/*` (`IfNotExists` looks before it writes). `vault-backend`'s must allow `read` on `secret/data/glerp-monitoring/*`. Extending a policy that falls short is a Vault change under this task.
 
-**Dev** (dev kubeconfig): the same batch with these changes. Label the output D1 to D10, and skip Q8's Telegram Secret if dev has no Telegram. Also:
+**Dev:**
 
 ```bash
-echo "== D11 Dev's wildcard certificate Secret, as its routes use it"
-kubectl get ingressroute -n traefik-system --request-timeout=10s -o custom-columns=NAME:.metadata.name,TLS:.spec.tls.secretName
+{
+T='{{range .items}}{{if eq .metadata.name "glerp-monitoring"}}{{.metadata.namespace}}: chart {{.spec.chart.metadata.version}}
+  value names: {{with .spec.values}}{{range $k, $v := .}}{{$k}}{{if eq (printf "%T" $v) "map[string]interface {}"}}[{{range $k2, $v2 := $v}}{{$k2}} {{end}}]{{end}} {{end}}{{end}}
+  cluster: {{with .spec.values}}{{with .cluster}}{{range $k, $v := .}}{{$k}}={{$v}} {{end}}{{end}}{{end}}
+  maintenanceAdmin: {{with .spec.values}}{{with .maintenanceAdmin}}hostname={{.hostname}} externalDnsTarget={{.externalDnsTarget}}{{end}}{{end}}
+  receiver Secrets: {{with .spec.values}}{{with .alertmanager}}{{with .email}}{{with .passwordSecret}}email={{.name}}/{{.key}} {{end}}{{end}}{{with .telegram}}telegram.enabled={{.enabled}} {{with .botTokenSecret}}telegram={{.name}}/{{.key}}{{end}}{{end}}{{end}}{{end}}
+{{end}}{{end}}'
+echo "== D1 ESO stores: ready, and which namespaces may use them"
+kubectl get clustersecretstore --request-timeout=10s -o custom-columns=NAME:.metadata.name,READY:.status.conditions[0].reason,CONDITIONS:.spec.conditions
+echo "== D2 Vault mount, auth mount and role behind each store"
+kubectl get clustersecretstore --request-timeout=10s -o jsonpath='{range .items[*]}{.metadata.name}: path={.spec.provider.vault.path} version={.spec.provider.vault.version} authMount={.spec.provider.vault.auth.kubernetes.mountPath} role={.spec.provider.vault.auth.kubernetes.role}{"\n"}{end}'
+echo "== D4 Prometheus: extra Alertmanagers and mounted Secrets today"
+kubectl -n cattle-monitoring-system get prometheus --request-timeout=10s -o jsonpath='{range .items[*]}{.metadata.name} scrapeConfigSelector={.spec.scrapeConfigSelector} scrapeConfigNs={.spec.scrapeConfigNamespaceSelector} additionalAM={.spec.additionalAlertManagerConfigs} secrets={.spec.secrets}{"\n"}{end}'
+echo "== D5 Traefik: image and host networking"
+kubectl get pods -A --request-timeout=10s -o custom-columns=NS:.metadata.namespace,NAME:.metadata.name,IMAGE:.spec.containers[0].image,HOSTNET:.spec.hostNetwork | grep -i -E '^NS|traefik'
+kubectl get svc -A --request-timeout=10s -o custom-columns=NS:.metadata.namespace,NAME:.metadata.name,TYPE:.spec.type,POLICY:.spec.externalTrafficPolicy | grep -i -E '^NS|traefik'
+echo "== D7 Grafana admin Secret: key names only"
+kubectl -n cattle-monitoring-system get secret rancher-monitoring-grafana --request-timeout=10s -o go-template='{{range $k, $v := .data}}{{$k}} {{end}}{{"\n"}}'
+echo "== D9 glerp releases in Rancher, and glerp-monitoring's value names (no values)"
+kubectl get apps.catalog.cattle.io -A --request-timeout=10s -o custom-columns=NS:.metadata.namespace,NAME:.metadata.name,VERSION:.spec.chart.metadata.version | grep -E '^NS|glerp'
+kubectl get apps.catalog.cattle.io -A --request-timeout=10s -o go-template="$T"
+echo "== D10 Namespace labels, and would a pod like Vector's be admitted (dry run, nothing is created)"
+kubectl get ns glerp-monitoring --request-timeout=10s --show-labels
+kubectl create --dry-run=server --request-timeout=10s -o name -f - <<'EOF'
+apiVersion: v1
+kind: Pod
+metadata: {name: psa-check, namespace: glerp-monitoring}
+spec:
+  containers: [{name: c, image: busybox, volumeMounts: [{name: h, mountPath: /h, readOnly: true}]}]
+  volumes: [{name: h, hostPath: {path: /var/log}}]
+EOF
+echo "== D11 Production's names as dev's nodes see them, and whether production's ingress answers"
+for h in ingest.greenllama.tech made-up-name-q11.greenllama.tech greenllama.tech; do n=$(getent ahostsv4 $h | awk 'NR==1{print $1}'); printf '%-36s node: %s\n' $h "${n:--}"; done
+curl -s -o /dev/null -m 10 -w 'https://greenllama.tech from this node: HTTP %{http_code} via %{remote_ip}\n' https://greenllama.tech/
+echo "== D12 APIs the charts use: versions served; ESO and operator images"
+for c in externalsecrets.external-secrets.io secretstores.external-secrets.io pushsecrets.external-secrets.io passwords.generators.external-secrets.io grafanas.generators.external-secrets.io alertmanagerconfigs.monitoring.coreos.com scrapeconfigs.monitoring.coreos.com middlewares.traefik.io; do
+  printf '%-46s ' $c; kubectl get crd $c --request-timeout=10s -o jsonpath='{range .spec.versions[?(@.served==true)]}{.name} {end}{"\n"}' 2>&1 | tail -1
+done
+kubectl get deploy -A --request-timeout=10s -o custom-columns=NS:.metadata.namespace,NAME:.metadata.name,IMAGE:.spec.template.spec.containers[0].image | grep -E '^NS|external-secrets|monitoring-operator'
+} 2>&1 | tee /tmp/dev-checks-3.0.txt
 ```
 
-**Management cluster** (its kubeconfig):
+**Vault (dev):** the same for D2's read store: its policy must allow `read` on `secret/data/glerp-monitoring/*`, where dev's agent reads its intake password.
+
+**Management cluster** (its kubeconfig, before step 8):
 
 ```bash
 {
@@ -79,15 +147,18 @@ kubectl get --raw "$P?query=count(node_scrape_collector_success%7Bcollector%3D%2
 **Harvester:** the batch in [harvester.md](harvester.md) section 0, run again just before step 9.
 
 What the answers decide:
-- **Q1/D1:** the store names (`eso.readStore`, `eso.pushStore`, `ingestClient.eso.store`), and that `glerp-monitoring` and `cattle-monitoring-system` may use them.
-- **Q3/D3:** `matcher` must be `{"type":"None"}`, as set for 2.x. Without it Alertmanager would only route alerts whose `namespace` is `cattle-monitoring-system`.
-- **Q4:** the ScrapeConfig selector must match `release: rancher-monitoring` (dev's does, checked 2026-12-24), or iDRAC isn't scraped.
-- **Q5/D5:** if Traefik runs with host networking (`HOSTNET true`), Maintenance Admin's NetworkPolicy needs the node addresses instead of the namespace (`maintenanceAdmin.networkPolicy.from` with an `ipBlock`). The intake rules were tested on Traefik 2.11 and 3.6; the intake's address filter (step 5) needs 2.11 or later. Whether Traefik sees the caller's own address: yes with host networking or `POLICY Local`; with `POLICY Cluster` it sees a node's address, and the address filter can't be used.
-- **Q6:** shows external-dns won't make a public record for the intake route (the chart also marks the route for external-dns to skip), and how the public hostnames get theirs. The 2026-12-24 checks found no route with an external-dns target, so they are likely made another way (a wildcard record, or by hand in Cloudflare). A wildcard record would also make `ingest.greenllama.tech` resolve from outside: then the address filter in step 5 is what keeps the route office-only.
-- **Q7:** `admin-user` and `admin-password` (`maintenanceAdmin.grafanaAdmin`).
-- **Q8:** the key names for `alertmanager.importExisting` (`smtp_auth_password`, `bot_token`).
-- **Q9:** which 2.7.0 value blocks to move (upgrade-3.0.0.md has the map), and whether `cluster.name` is set: 3.0 requires it, and its value becomes production's `cluster` label in every chart.
-- **Q10:** Vector (step 10) needs privileged pods in its namespace.
+- **Q1/D1, Q2/D2 and the Vault policies:** the store names (`eso.readStore`, `eso.pushStore`, `ingestClient.eso.store`), that `glerp-monitoring` and `cattle-monitoring-system` may use them, and that their Vault roles may do what the charts need.
+- **Q3:** `matcher` must be `{"type":"None"}`, as set for 2.x. Without it Alertmanager would only route alerts whose `namespace` is `cattle-monitoring-system`.
+- **Q4/D4:** the ScrapeConfig selector must match `release: rancher-monitoring` (dev's does, checked 2026-12-24), or iDRAC isn't scraped. Dev's extra Alertmanagers and mounted Secrets should be empty before step 7 adds them.
+- **Q5/D5:** if Traefik runs with host networking (`HOSTNET true`), Maintenance Admin's NetworkPolicy needs the node addresses instead of the namespace (`maintenanceAdmin.networkPolicy.from` with an `ipBlock`). The intake's address filter (step 5) needs Traefik 2.11 or later, and Traefik must see the caller's own address: yes with host networking or `POLICY Local`; with `POLICY Cluster` it sees a node's address, and the filter can't be used.
+- **Q6/Q11:** how public names get DNS, and whether a wildcard record exists (the made-up name resolves). With a wildcard, `alerts.` and `logs.` work at once, and `ingest.` resolves from outside too: then the address filter is what keeps the intake office-only. Without one, each name needs a record, made the way Maintenance Admin's was.
+- **Q7/D7:** `admin-user` and `admin-password` (`maintenanceAdmin.grafanaAdmin`).
+- **Q8:** the key names for `alertmanager.importExisting`. If Q9's "receiver Secrets" names other Secrets, those are the ones to import.
+- **Q9/D9:** the release namespace and chart version, which value blocks move (upgrade-3.0.0.md has the map; a release still on 2.6.x also gets 2.7.0's changes, in upgrade-2.7.0.md), and `cluster.name`: 3.0 requires it, and its value becomes the cluster's `cluster` label in every chart.
+- **Q10/D10:** Vector reads node logs through host paths. If the dry run is refused, the namespace needs `pod-security.kubernetes.io/enforce=privileged` before Vector is turned on.
+- **Q12/D12:** ESO must serve `external-secrets.io/v1` (ExternalSecret, SecretStore) and `v1alpha1` PushSecret, Password and Grafana generators; the operator must have ScrapeConfig. A missing kind fails that part of the install.
+- **Q13:** the encrypted class's key must come from one fixed Secret. If its name is per volume (`${pvc.name}`), each new log volume needs its own key Secret first.
+- **D11:** dev's nodes must resolve `ingest.greenllama.tech` to production's ingress and reach it, or dev can't send alerts or logs.
 - **M1–M4:** where the agent goes on the management cluster and what it replaces.
 - **M5:** if the sum is lower than the count, node-exporter can't read disk metrics there (SELinux), and the disk alerts would stay silent. The `spc_t` setting (README, "Node disk metrics") is then its own change, before step 8.
 
