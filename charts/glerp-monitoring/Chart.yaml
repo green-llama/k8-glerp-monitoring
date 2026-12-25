@@ -9,8 +9,8 @@ description: >
   production. Alert rules and alert delivery are in glerp-monitoring-agent. New sites are found
   by labelling their Service.
 type: application
-version: 3.0.0-rc.2
-appVersion: "3.0.0-rc.2"
+version: 3.0.0-rc.3
+appVersion: "3.0.0-rc.3"
 annotations:
   artifacthub.io/prerelease: "true"
   artifacthub.io/changes: |

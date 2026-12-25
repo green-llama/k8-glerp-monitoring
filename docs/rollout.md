@@ -16,8 +16,37 @@ Alerting may miss alerts or send duplicates during these steps. The owner accept
   - Chart values are changed in Apps, Installed Apps, the release, Upgrade, Edit YAML.
   - A new chart is installed from Apps, Charts, the `green-llama` repository.
   - The release candidates appear only with pre-release versions shown (user avatar, Preferences, Helm Charts: Include Prerelease Versions).
+  - Rancher saves only the values that differ from the chart's defaults. A key left blank or deleted in the editor is saved as `null`, and Helm then drops the chart's default for it. On dev, `maintenanceAdmin.auth.header` was lost this way. Two top-level switches, `vector.enabled` and `victoriaLogs.enabled`, were not saved either, although the keys under them were. So change each value where it is, delete only what a step names, and check what Rancher saved after every install or upgrade (below).
 - **Releases.** `glerp-monitoring` (as today) and `glerp-monitoring-agent` (new), both in the `glerp-monitoring` namespace.
 - **Where commands run.** Kubernetes commands run on a server node of the cluster, as for the earlier checks.
+
+### Check what Rancher saved
+
+Paste this once in the node's shell. It defines `saved`: `saved <release>` prints the values Rancher stored for the release's deployed revision, read from Helm's release Secret. It hides values whose names look secret (and email addresses), and flags each `null`.
+
+```bash
+saved() {
+kubectl -n glerp-monitoring get secret -l owner=helm,name=$1,status=deployed --request-timeout=10s -o jsonpath='{.items[0].data.release}' \
+  | base64 -d | base64 -d | gunzip | python3 -c '
+import json, re, sys
+r = json.load(sys.stdin)
+print("==", r["name"], "revision", r["version"], "chart", r["chart"]["metadata"]["version"])
+def walk(d, p=""):
+    for k in sorted(d):
+        v, path = d[k], p + k
+        if isinstance(v, dict) and v:
+            walk(v, path + ".")
+        elif v is None:
+            print("  ", path, "= null   <-- drops the chart default")
+        elif re.search("key|secret|token|password|user|email|^to$|^from$", k, re.I) and v != "":
+            print("  ", path, "= <hidden>")
+        else:
+            print("  ", path, "=", json.dumps(v))
+walk(r.get("config") or {})'
+}
+```
+
+The revision line shows whether the change you just made is the deployed one. A failed upgrade leaves the previous revision deployed.
 
 ## 0. Checks before any change
 
@@ -124,6 +153,8 @@ What the answers decide:
 
 ## 1. Dev
 
+On dev, 1.2 and 1.3 ran on rc.2 (2026-12-25). In rc.2 the routes of Karma and the log search page had no `kubernetes.io/ingress.class: traefik`, so Traefik ignored them (404). rc.3 adds it, as every GLerp route has it. Dev then upgrades both releases to rc.3, with their values unchanged.
+
 ### 1.1 Grafana basic sign-in (Rancher Monitoring)
 
 1. In Rancher, on the dev cluster: Apps, Installed Apps, `rancher-monitoring`, Upgrade (same version), Edit YAML.
@@ -146,9 +177,9 @@ kubectl -n cattle-monitoring-system get cm rancher-monitoring-grafana --request-
 
 Back-out: set it back to `false`.
 
-### 1.2 Install glerp-monitoring-agent 1.0.0-rc.2
+### 1.2 Install glerp-monitoring-agent 1.0.0-rc.3
 
-In Rancher, on the dev cluster: Apps, Charts, `glerp-monitoring-agent`, version `1.0.0-rc.2`, namespace `glerp-monitoring`, name `glerp-monitoring-agent`. Values:
+In Rancher, on the dev cluster: Apps, Charts, `glerp-monitoring-agent`, version `1.0.0-rc.3`, namespace `glerp-monitoring`, name `glerp-monitoring-agent`. Values:
 
 ```yaml
 cluster:
@@ -177,7 +208,13 @@ Also copy, unchanged from glerp-monitoring's values, each of these that G4 lists
 
 Vector starts before its stores exist (step 1.3). It holds the logs in its buffer and sends them once the stores are up.
 
-Check:
+Check what Rancher saved first: `saved glerp-monitoring-agent`. It shows:
+- `cluster.name`;
+- `vector.enabled = true` and both `vector.sink` URLs;
+- the `alertmanager` values above, and the blocks you copied;
+- no `null`.
+
+If something is missing, upgrade the agent (same version) and set it, before the other checks:
 
 ```bash
 kubectl -n cattle-monitoring-system get externalsecret,pushsecret,alertmanagerconfig --request-timeout=10s
@@ -195,9 +232,9 @@ kubectl get --raw /api/v1/namespaces/cattle-monitoring-system/services/http:ranc
 
 Back-out: uninstall the agent (Apps, Installed Apps, `glerp-monitoring-agent`, Delete). Vault keeps the imported values.
 
-### 1.3 Upgrade glerp-monitoring to 3.0.0-rc.2
+### 1.3 Upgrade glerp-monitoring to 3.0.0-rc.3
 
-Do this once 1.2's checks pass; if the agent's receivers are missing, 2.x's delivery is still in place to fall back on. Until then each alert may be emailed twice. The two releases' Longhorn and Velero scrapes carry the same labels, so their series merge rather than double, and no storage alert can fire from the overlap. In Rancher, on the dev cluster: Apps, Installed Apps, `glerp-monitoring`, Upgrade, version `3.0.0-rc.2`, Edit YAML.
+Do this once 1.2's checks pass; if the agent's receivers are missing, 2.x's delivery is still in place to fall back on. Until then each alert may be emailed twice. The two releases' Longhorn and Velero scrapes carry the same labels, so their series merge rather than double, and no storage alert can fire from the overlap. In Rancher, on the dev cluster: Apps, Installed Apps, `glerp-monitoring`, Upgrade, version `3.0.0-rc.3`, Edit YAML.
 
 1. Remove the blocks that moved to the agent in step 1.2: `alertmanager`, `emailDigest`, `healthchecks`, `harvester`, `vector`, `longhorn`, `directpv`, and the `alerts.*` thresholds listed there. The chart stops and names any that are left.
 2. Remove `maintenanceAdmin.grafanaToken` and `maintenanceAdmin.auth.password`, and any old `karma.*` keys (the chart names those too).
@@ -220,16 +257,24 @@ Do this once 1.2's checks pass; if the agent's receivers are missing, 2.x's deli
 
 4. If G1 showed an admin user other than `admin`, also set `maintenanceAdmin.grafanaAdmin.user: <user>`.
 
-Check:
+Check what Rancher saved first: `saved glerp-monitoring`. It shows:
+- `cluster.name`;
+- `karma.enabled = true` and `karma.host`;
+- `victoriaLogs.enabled = true`, both `victoriaLogs.ui.hosts`, and `victoriaLogs.alerts.enabled = true`;
+- none of the blocks that moved, and no `null`.
+
+If something is missing, upgrade again (same version) and set it, before the other checks:
 
 ```bash
 kubectl -n cattle-monitoring-system get alertmanagerconfig,externalsecret --request-timeout=10s
 kubectl -n glerp-monitoring get externalsecret,pods,pvc --request-timeout=10s
 kubectl get --raw /api/v1/namespaces/cattle-monitoring-system/services/http:rancher-monitoring-alertmanager:9093/proxy/api/v2/status --request-timeout=20s \
   | sed 's/\\n/\n/g' | awk '/^receivers:/{r=1;next} /^[a-z_]+:/{r=0} r && /^- name: cattle-monitoring-system\/glerp-monitoring/'
+kubectl -n traefik-system get ingressroute --request-timeout=10s -o custom-columns='NAME:.metadata.name,CLASS:.metadata.annotations.kubernetes\.io/ingress\.class,MATCH:.spec.routes[*].match' | grep -E '^NAME|glerp-monitoring'
 ```
 
 - Only the agent's AlertmanagerConfig is left, and only its receivers (`cattle-monitoring-system/glerp-monitoring-agent/...`) are loaded.
+- Five routes, each with CLASS `traefik`: `glerp-monitoring-karma`, `-maintenance-admin`, `-report-server`, `-vlogs-ui` and `-vlogs-audit-ui`. Traefik ignores a route without its class: the host answers 404, and the route is missing from Traefik's dashboard.
 - `glerp-monitoring-maintenance-admin-grafana` shows `SecretSynced` in both namespaces. That is Maintenance Admin's Grafana token, made by ESO.
 - `glerp-monitoring-vlogs-0`, `glerp-monitoring-vlogs-audit-0`, `glerp-monitoring-karma-*` and `glerp-monitoring-vmalert-logs-*` are Running.
 - `data-glerp-monitoring-vlogs-0` and `data-glerp-monitoring-vlogs-audit-0` are Bound on `longhorn-crypto-mariadb-rwo`.
@@ -302,7 +347,7 @@ vector:
 
 Also copy the moved blocks from glerp-monitoring's values that G4 lists, as on dev.
 
-### 2.3 Upgrade glerp-monitoring to 3.0.0-rc.2
+### 2.3 Upgrade glerp-monitoring to 3.0.0-rc.3
 
 As in step 1.3, from 2.6.1, with:
 

@@ -319,6 +319,10 @@ Optional, each off by default:
 - **Log intake** (`ingest.*`): log writes only, for systems with no log store of their own.
 - **iDRAC hardware alerts** (`snmpExporter.*`, production): [docs/idrac-snmp.md](docs/idrac-snmp.md)
 
+Each route this chart makes is a Traefik IngressRoute in `ingressNamespace` (traefik-system). Like
+every GLerp route, it carries `kubernetes.io/ingress.class: traefik`. Traefik ignores a route without it
+(the host answers 404).
+
 ---
 
 ## Customer Reporting

@@ -43,11 +43,13 @@ kind: IngressRoute
 metadata:
   name: {{ .Release.Name }}-ingest
   namespace: {{ .Values.ingressNamespace }}
-  {{- with .Values.externalDnsTarget }}
   annotations:
+    # Traefik loads only routes of its ingress class, like every GLerp route.
+    kubernetes.io/ingress.class: traefik
+    {{- with .Values.externalDnsTarget }}
     external-dns.alpha.kubernetes.io/hostname: {{ $host }}
     external-dns.alpha.kubernetes.io/target: {{ . }}
-  {{- end }}
+    {{- end }}
   labels:
     {{- include "glerp-monitoring.labels" . | nindent 4 }}
 spec:
