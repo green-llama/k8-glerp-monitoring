@@ -124,9 +124,41 @@ done
 } 2>&1 | tee /tmp/dev-gate-3.0.txt
 ```
 
-**Production:** the same block without G3, G5 and G7 (section 0 answered them), and with the output in `/tmp/prod-gate-3.0.txt`.
+**Production** (output also in `/tmp/prod-gate-3.0.txt`): the dev block without G3, G5 and G7, which section 0 answered. G4 also prints the chart version and revision, and G8 names the Vault role and mounts of the two ESO stores, for the Vault checks.
 
-**Vault, on each cluster's own Vault** (wherever you normally use the vault CLI; policies hold no secrets):
+```bash
+{
+cat > /tmp/valnames.py <<'PY'
+import json, sys
+r = json.load(sys.stdin)
+print("chart", r["chart"]["metadata"]["version"], "revision", r["version"])
+cfg = r.get("config") or {}
+show = ("cluster.", "maintenanceAdmin.hostname", "maintenanceAdmin.externalDnsTarget", "maintenanceAdmin.port", "maintenanceAdmin.tlsSecretName")
+def walk(d, p=""):
+    for k in sorted(d):
+        v, path = d[k], p + k
+        if isinstance(v, dict) and v:
+            walk(v, path + ".")
+        else:
+            print(path + ("=" + json.dumps(v) if path.startswith(show) else ""))
+walk(cfg)
+PY
+echo "== G1 Grafana admin: Secret and keys, user name, password still the chart default?"
+kubectl -n cattle-monitoring-system get deploy rancher-monitoring-grafana --request-timeout=10s -o jsonpath='{range .spec.template.spec.containers[?(@.name=="grafana")].env[*]}{.name} {.valueFrom.secretKeyRef.name}/{.valueFrom.secretKeyRef.key}{"\n"}{end}' | grep ADMIN
+kubectl -n cattle-monitoring-system get secret grafana-admin --request-timeout=10s -o go-template='keys: {{range $k, $v := .data}}{{$k}} {{end}}{{"\n"}}user: {{index .data "admin-user" | base64decode}}{{"\n"}}password: {{if eq (index .data "admin-password" | base64decode) "prom-operator"}}the chart default (prom-operator){{else}}changed from the default{{end}}{{"\n"}}'
+echo "== G2 Grafana basic sign-in today"
+kubectl -n cattle-monitoring-system get cm rancher-monitoring-grafana --request-timeout=10s -o jsonpath='{.data.grafana\.ini}' | grep -A1 'auth.basic'
+echo "== G4 glerp-monitoring chart and values today: names only"
+kubectl -n glerp-monitoring get secret -l owner=helm,name=glerp-monitoring,status=deployed --request-timeout=10s -o jsonpath='{.items[0].data.release}' | base64 -d | base64 -d | gunzip | python3 /tmp/valnames.py
+echo "== G6 Longhorn space per node, and its scheduling settings"
+kubectl -n longhorn-system get nodes.longhorn.io --request-timeout=10s -o go-template='{{range .items}}{{.metadata.name}}:{{range $d, $s := .status.diskStatus}} max={{$s.storageMaximum}} available={{$s.storageAvailable}} scheduled={{$s.storageScheduled}}{{end}}{{"\n"}}{{end}}'
+kubectl -n longhorn-system get settings.longhorn.io storage-over-provisioning-percentage storage-minimal-available-percentage --request-timeout=10s -o custom-columns=NAME:.metadata.name,VALUE:.value
+echo "== G8 ESO stores: Vault role and mounts"
+for s in vault-backend vault-pushwriter; do kubectl get clustersecretstore $s --request-timeout=10s -o jsonpath='{.metadata.name}: role={.spec.provider.vault.auth.kubernetes.role} authMount={.spec.provider.vault.auth.kubernetes.mountPath} kv={.spec.provider.vault.path} version={.spec.provider.vault.version}{"\n"}'; done
+} 2>&1 | tee /tmp/prod-gate-3.0.txt
+```
+
+**Vault, on each cluster's own Vault** (wherever you normally use the vault CLI; policies hold no secrets). The role names and the `kubernetes` auth mount are the usual ones; on production, use the ones G8 prints if they differ:
 
 ```bash
 vault read -field=token_policies auth/kubernetes/role/eso-pushwriter
@@ -146,6 +178,7 @@ What the answers decide:
 - **G5:** dev's wildcard TLS Secret (`tlsSecretName`), and whether `*.dev.greenllama.tech` has a wildcard record (the made-up name resolves). Without one, `alerts.dev`, `logs.dev` and `logs-audit.dev` each need a record.
 - **G6:** room for the two log volumes. They are 50Gi and 20Gi with two replicas each on the encrypted class, so 140Gi scheduled.
 - **G7:** whether external-dns runs on dev, and for which names.
+- **G8 (production):** the Vault role each ESO store signs in with, so the Vault checks read the right role.
 - **Vault:**
   - The write role needs `create`, `read` and `update` on `secret/data/glerp-monitoring/*` and `secret/metadata/glerp-monitoring/*`.
   - The read role needs `read` on `secret/data/glerp-monitoring/*`.
