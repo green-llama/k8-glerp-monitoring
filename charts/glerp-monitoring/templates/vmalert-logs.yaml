@@ -1,5 +1,6 @@
 {{- if and .Values.victoriaLogs.enabled .Values.victoriaLogs.alerts.enabled }}
 {{- $name := printf "%s-vmalert-logs" .Release.Name }}
+{{- $kff := .Values.victoriaLogs.alerts.keepFiringFor | default "0s" }}
 # Alerts from logs: vmalert runs LogsQL queries against one VictoriaLogs store and sends
 # matches to the same Alertmanager as every other alert (so they show in Karma, the
 # digest and email like the rest). Rules: victoriaLogs.alerts.rules (+ the built-ins below).
@@ -20,26 +21,29 @@ data:
         rules:
           - alert: SSHLoginFailuresHigh
             expr: '{log_source="auth"} ("Failed password" OR "Invalid user" OR "authentication failure") | stats by (cluster, host) count() as failures | filter failures:>={{ .Values.victoriaLogs.alerts.sshFailuresPer5m }}'
+            keep_firing_for: {{ $kff | quote }}
             labels: {severity: warning, alert_type: security}
             annotations:
               summary: "Many failed SSH logins on {{ "{{" }} $labels.host {{ "}}" }} ({{ "{{" }} $labels.cluster {{ "}}" }})"
-              description: "{{ "{{" }} $value {{ "}}" }} failed SSH logins in 5 minutes. Someone is guessing passwords or a script uses an old one. Search: {log_source=\"auth\"} host:{{ "{{" }} $labels.host {{ "}}" }} \"Failed password\""
+              description: "{{ "{{" }} $value {{ "}}" }} failed SSH logins in one 5-minute window. Someone is guessing passwords or a script uses an old one. The alert stays open {{ $kff }} after the last such window. Search: {log_source=\"auth\"} host:{{ "{{" }} $labels.host {{ "}}" }} \"Failed password\""
           - alert: SSHRootLogin
             expr: '{log_source="auth"} "Accepted" "for root from" | stats by (cluster, host) count() as logins'
+            keep_firing_for: {{ $kff | quote }}
             labels: {severity: warning, alert_type: security}
             annotations:
               summary: "Direct root SSH login on {{ "{{" }} $labels.host {{ "}}" }} ({{ "{{" }} $labels.cluster {{ "}}" }})"
-              description: "{{ "{{" }} $value {{ "}}" }} SSH login(s) as root in 5 minutes. Admins should log in with their own account and use sudo."
+              description: "{{ "{{" }} $value {{ "}}" }} SSH login(s) as root in one 5-minute window. Admins should log in with their own account and use sudo. The alert stays open {{ $kff }} after the last one."
       - name: logs.k8s-audit
         type: vlogs
         interval: 15m
         rules:
           - alert: SecretsOrPermissionsChangedByPerson
             expr: '{log_source="k8s-audit"} objectRef.resource:in(secrets,roles,rolebindings,clusterroles,clusterrolebindings) verb:in(create,update,patch,delete) -user.username:~"^system:" | rename user.username as user, objectRef.resource as resource, objectRef.namespace as namespace | stats by (cluster, user, verb, resource, namespace) count() as events'
+            keep_firing_for: {{ $kff | quote }}
             labels: {severity: info, alert_type: security}
             annotations:
               summary: "{{ "{{" }} $labels.user {{ "}}" }} {{ "{{" }} $labels.verb {{ "}}" }} {{ "{{" }} $labels.resource {{ "}}" }} in {{ "{{" }} $labels.namespace {{ "}}" }} ({{ "{{" }} $labels.cluster {{ "}}" }})"
-              description: "A person (not a system account) changed Secrets or permissions {{ "{{" }} $value {{ "}}" }} time(s) in 15 minutes. Check it matches a Change Management task."
+              description: "A person (not a system account) changed Secrets or permissions {{ "{{" }} $value {{ "}}" }} time(s) in one 15-minute window. Check it matches a Change Management task. The alert stays open {{ $kff }} after the last change."
       {{- end }}
       {{- with .Values.victoriaLogs.alerts.rules }}
       {{- toYaml . | nindent 6 }}

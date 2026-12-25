@@ -187,11 +187,22 @@ sources:
 transforms:
   {{- if $general }}
   # System namespaces only, minus containers that log nothing worth keeping
-  # (vector.excludeContainers, e.g. Rancher's pushprox-client: a line per scrape).
+  # (vector.excludeContainers, e.g. Rancher's pushprox-client: a line per scrape), and minus
+  # the info and debug lines of vector.warningsOnlyContainers.
   k8s_system:
     type: filter
     inputs: [src_k8s]
-    condition: 'includes({{ toJson $v.namespaces }}, .kubernetes.pod_namespace) && !includes({{ toJson ($v.excludeContainers | default list) }}, .kubernetes.container_name) && !(.kubernetes.pod_namespace == "cattle-system" && .kubernetes.container_name == "rancher-audit-log")'
+    condition:
+      type: vrl
+      source: |
+        ns = .kubernetes.pod_namespace
+        c = .kubernetes.container_name
+        keep = includes({{ toJson $v.namespaces }}, ns) && !includes({{ toJson ($v.excludeContainers | default list) }}, c) && !(ns == "cattle-system" && c == "rancher-audit-log")
+        if keep && includes({{ toJson ($v.warningsOnlyContainers | default list) }}, c) {
+          # logrus, slog and logfmt (level=info), JSON ("level":"info"), klog (I1225 ...)
+          keep = !match(string(.message) ?? "", r'(?i)^I\d{4} |\blevel="?(info|debug|trace)\b|"level"\s*:\s*"(info|debug|trace)"')
+        }
+        keep
   {{- end }}
   # Rancher's own API audit log: the rancher-audit-log sidecar prints it to stdout. It goes
   # to the audit store, not with the other pod logs.
@@ -228,6 +239,8 @@ transforms:
     source: |
       .log_source = "k8s"
       .cluster = {{ .Values.cluster.name | quote }}
+      # Terminal colour codes (Traefik writes them) would split words such as ERR in searches.
+      .message = strip_ansi_escape_codes(string(.message) ?? "")
       .namespace = .kubernetes.pod_namespace
       .pod = .kubernetes.pod_name
       .container = .kubernetes.container_name

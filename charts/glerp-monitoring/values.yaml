@@ -225,6 +225,11 @@ victoriaLogs:
     alertmanagerUrl: http://rancher-monitoring-alertmanager.cattle-monitoring-system.svc:9093
     builtinRules: true       # failed SSH logins, root SSH login, Secret/RBAC changes by people
     sshFailuresPer5m: 10
+    # How long a built-in log alert stays open after its last match. Each rule looks at one
+    # 5- or 15-minute window at a time, so without this an alert closes at the next quiet
+    # window: in Karma for as little as 5 minutes, and a firing and a resolved email for
+    # each burst (dev, 2026-12-25).
+    keepFiringFor: 1h
     rules: []                # extra vmalert groups (type: vlogs); group by cluster so alerts carry it
 
 # ── Log intake: for systems with no log store of their own ───────────────────

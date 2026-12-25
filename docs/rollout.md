@@ -163,6 +163,10 @@ On rc.5, wn04's Vector was still OOM-killed at 1Gi, seconds after opening the po
 
 On rc.7, a failed-SSH test on wn01 reached neither the audit store nor the alert. CentOS Stream 9 now ships OpenSSH 9.9, which logs sign-ins as `sshd-session`, and Vector read only `sshd`, `sudo` and `su` from the journal. From agent rc.8, Vector reads the journal's auth and authpriv facilities (`vector.journald.facilities`), the lines `/var/log/secure` holds.
 
+On rc.8 every check passed. Two refinements followed (owner-approved 2026-12-25), and dev takes them in step 1.5:
+- Agent rc.9: Vector drops `pushprox-proxy` and the info lines of four chatty containers (`vector.warningsOnlyContainers`), and removes terminal colour codes. Measured on dev, four containers made 95 % of the general store, mostly repeated lines ([logging.md](logging.md#measured-in-the-store-dev-2026-12-25)).
+- glerp-monitoring rc.4: the log alerts stay open an hour after their last match (`victoriaLogs.alerts.keepFiringFor`). The SSH test alert had been in Karma for only 5 minutes.
+
 ### 1.1 Grafana basic sign-in (Rancher Monitoring)
 
 1. In Rancher, on the dev cluster: Apps, Installed Apps, `rancher-monitoring`, Upgrade (same version), Edit YAML.
@@ -185,9 +189,9 @@ kubectl -n cattle-monitoring-system get cm rancher-monitoring-grafana --request-
 
 Back-out: set it back to `false`.
 
-### 1.2 Install glerp-monitoring-agent 1.0.0-rc.8
+### 1.2 Install glerp-monitoring-agent 1.0.0-rc.9
 
-In Rancher, on the dev cluster: Apps, Charts, `glerp-monitoring-agent`, version `1.0.0-rc.8`, namespace `glerp-monitoring`, name `glerp-monitoring-agent`. Values:
+In Rancher, on the dev cluster: Apps, Charts, `glerp-monitoring-agent`, version `1.0.0-rc.9`, namespace `glerp-monitoring`, name `glerp-monitoring-agent`. Values:
 
 ```yaml
 cluster:
@@ -240,9 +244,9 @@ kubectl get --raw /api/v1/namespaces/cattle-monitoring-system/services/http:ranc
 
 Back-out: uninstall the agent (Apps, Installed Apps, `glerp-monitoring-agent`, Delete). Vault keeps the imported values.
 
-### 1.3 Upgrade glerp-monitoring to 3.0.0-rc.3
+### 1.3 Upgrade glerp-monitoring to 3.0.0-rc.4
 
-Do this once 1.2's checks pass; if the agent's receivers are missing, 2.x's delivery is still in place to fall back on. Until then each alert may be emailed twice. The two releases' Longhorn and Velero scrapes carry the same labels, so their series merge rather than double, and no storage alert can fire from the overlap. In Rancher, on the dev cluster: Apps, Installed Apps, `glerp-monitoring`, Upgrade, version `3.0.0-rc.3`, Edit YAML.
+Do this once 1.2's checks pass; if the agent's receivers are missing, 2.x's delivery is still in place to fall back on. Until then each alert may be emailed twice. The two releases' Longhorn and Velero scrapes carry the same labels, so their series merge rather than double, and no storage alert can fire from the overlap. In Rancher, on the dev cluster: Apps, Installed Apps, `glerp-monitoring`, Upgrade, version `3.0.0-rc.4`, Edit YAML.
 
 1. Remove the blocks that moved to the agent in step 1.2: `alertmanager`, `emailDigest`, `healthchecks`, `harvester`, `vector`, `longhorn`, `directpv`, and the `alerts.*` thresholds listed there. The chart stops and names any that are left.
 2. Remove `maintenanceAdmin.grafanaToken` and `maintenanceAdmin.auth.password`, and any old `karma.*` keys (the chart names those too).
@@ -322,6 +326,21 @@ The two log volumes stay until their PVCs are deleted.
 
 Comment on huns8akihk with what was done and the checks' results. No addresses or secrets.
 
+### 1.5 Upgrade dev to agent rc.9 and glerp-monitoring rc.4
+
+Dev installed agent rc.8 and glerp-monitoring rc.3 before these refinements. Neither needs a values change.
+
+1. Rancher, on the dev cluster: Apps, Installed Apps, `glerp-monitoring-agent`, Upgrade, version `1.0.0-rc.9`, values unchanged. Vector restarts on each node and carries on from its checkpoints.
+2. Then `glerp-monitoring`, Upgrade, version `3.0.0-rc.4`, values unchanged. vmalert-logs restarts.
+3. `saved glerp-monitoring-agent` and `saved glerp-monitoring`: the new chart versions, the same values as before, no `null`.
+
+Checks:
+- All Vector pods Ready with no restarts: `kubectl -n glerp-monitoring get pods -l app.kubernetes.io/name=vector -o wide --request-timeout=10s`.
+- The log alerts carry the keep-firing time (prints 3): `kubectl -n glerp-monitoring get cm glerp-monitoring-vmalert-logs --request-timeout=10s -o jsonpath='{.data.rules\.yaml}' | grep -c keep_firing_for`.
+- On the log search page, over the 15 minutes after the upgrade: `{log_source="k8s"} | stats by (container) count()` has no `pushprox-proxy`, and `{log_source="k8s", container="longhorn-manager"}` shows only warnings and errors.
+
+Back-out: upgrade each back to its previous version (agent rc.8, glerp-monitoring rc.3), values unchanged.
+
 ## 2. Production
 
 The same as dev, with production's names. Production goes from 2.6.1 straight to 3.0.0, so it also takes 2.7.0's changes ([upgrade-2.7.0.md](upgrade-2.7.0.md)):
@@ -355,7 +374,7 @@ vector:
 
 Also copy the moved blocks from glerp-monitoring's values that G4 lists, as on dev.
 
-### 2.3 Upgrade glerp-monitoring to 3.0.0-rc.3
+### 2.3 Upgrade glerp-monitoring to 3.0.0-rc.4
 
 As in step 1.3, from 2.6.1, with:
 

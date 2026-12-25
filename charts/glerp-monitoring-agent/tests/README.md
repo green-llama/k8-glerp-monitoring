@@ -21,7 +21,9 @@ annotations stay simple. The hardware (iDRAC) and log alert rule tests are in gl
 
 `vector test` runs the chart's log transforms on sample events. It checks that audit bodies
 are removed, non-JSON audit lines are dropped, SSH journal entries are trimmed, and customer
-namespaces and excluded containers are dropped. Render the config, then run the tests:
+namespaces and excluded containers are dropped. It also checks that the warnings-only
+containers lose their info lines (logrus, slog and klog formats) but keep warnings and errors,
+that other containers keep their info lines, and that terminal colour codes are removed. Render the config, then run the tests:
 
 ```bash
 mkdir -p /tmp/vt && cp tests/vector/vector_test.yaml /tmp/vt/

@@ -14,7 +14,7 @@ Vector adds a `cluster` field to every event, from the agent's `cluster.name`. T
 
 | Store | Holds | Kept | Volume |
 |---|---|---|---|
-| `vlogs` | pod logs from the system namespaces (`vector.namespaces`: kube-system, Rancher, Longhorn, Velero, Traefik, Vault, ESO, cert-manager, Istio, glerp-monitoring), less `vector.excludeContainers` | 90 days | 50Gi |
+| `vlogs` | pod logs from the system namespaces (`vector.namespaces`: kube-system, Rancher, Longhorn, Velero, Traefik, Vault, ESO, cert-manager, Istio, glerp-monitoring), less `vector.excludeContainers` and the info lines of `vector.warningsOnlyContainers` | 90 days | 50Gi |
 | `vlogs-audit` | Kubernetes API audit log (control-plane nodes, once RKE2 writes one); sign-in and privilege lines from each node's journal (syslog facilities auth and authpriv: SSH, sudo, su, PAM, logind) | 1 year | 20Gi |
 
 VictoriaLogs has one retention period per instance, which is why there are two stores. Each store also deletes its oldest data before its volume is 85 % full (`victoriaLogs.maxDiskUsagePercent`), whatever the retention.
@@ -23,14 +23,17 @@ VictoriaLogs has one retention period per instance, which is why there are two s
 - Customer site logs. Vector watches only the pods in `vector.namespaces` (plus `cattle-system`, for Rancher's audit log), so it never opens the log files of customer namespaces. A filter after it drops them too, and Vector's unit tests check that filter.
 - Request and response bodies from the audit log. Vector keeps the metadata only: who, what verb, which object, result code. It deletes `requestObject` and `responseObject` before sending, so Secret and ConfigMap contents never reach the store. This holds whatever level the cluster's audit policy logs at, and a unit test checks it.
 - Request and response bodies and headers from Rancher's audit log (management cluster only, if it ever sends). Vector keeps an allow-list of metadata fields and drops everything else. A unit test checks this too.
-- Rancher's `pushprox-client` lines (`vector.excludeContainers`): a line per scrape, nothing worth keeping.
+- Rancher's `pushprox-client` and `pushprox-proxy` lines (`vector.excludeContainers`): a line per scrape, nothing worth keeping.
+- Info and debug lines from `vector.warningsOnlyContainers` (default `longhorn-manager`, `longhorn-csi-plugin`, `prometheus-adapter`, `karma`). Each repeats status lines thousands of times an hour. Their warnings and errors are kept, and so is any line whose level Vector can't tell. Other containers keep their info lines, because some matter in an outage, such as etcd's leader changes and Vault's unseal messages.
 - The rest of a pod log line over 256 KiB (`vector.maxLineBytes`). The line is cut there, with a `..TRUNCATED` suffix. The runtime splits long lines into 16 KiB pieces, and without a cap Vector joins a line of any length in memory.
+
+Vector also removes terminal colour codes from pod log lines (Traefik writes them), so a search for `ERR` finds Traefik's errors.
 
 Both stores use the encrypted StorageClass (`victoriaLogs.storageClass`, default `longhorn-crypto-mariadb-rwo`), because logs can contain client content.
 
 ## Sizing
 
-Measured on dev on 2026-12-24, from kubelet's `kubelet_container_log_filesystem_used_bytes`: 5-minute growth, averaged over 6 hours. Log rotation hides some growth, so these are lower bounds.
+First estimate, before any store existed: measured on dev on 2026-12-24, from kubelet's `kubelet_container_log_filesystem_used_bytes`: 5-minute growth, averaged over 6 hours. Log rotation hides some growth, so these are lower bounds.
 
 | | Rate | Per day |
 |---|---|---|
@@ -47,8 +50,21 @@ The largest after `pushprox-client`:
 | longhorn-system | 7.0 KiB/s (longhorn-manager 6.7) |
 | traefik-system | 4.8 KiB/s |
 
+### Measured in the store (dev, 2026-12-25)
+
+From 21:30 to 22:00 UTC the general store took 52,927 lines (13.7 MB of text): about 2.5 million lines and 660 MB a day, which VictoriaLogs stored in about 25 MB a day. Four containers made 95 % of it:
+
+| Container | Share of lines | What it was |
+|---|---|---|
+| traefik | 43 % | seven configuration errors, about 3,200 times each: five routes name a TLS Secret that doesn't exist on dev, and two point at Services that don't exist |
+| longhorn-manager | 32 % | one info line, about the control-plane nodes lacking Longhorn's engine image |
+| prometheus-adapter | 11 % | the same timeout error on the custom metrics API |
+| pushprox-proxy | 9 % | one info line per scrape |
+
+Agent rc.9's filters bring that to about 1.5 million lines a day. Fixing the routes and prometheus-adapter where they start, rather than filtering their errors, would bring it to about 150,000. Traefik's access lines (one per request, with the visitor's address) are kept: about 260 in that half hour. The audit store held 327 lines in all, 16 KB on disk.
+
 What that means for the volumes:
-- **`vlogs`:** 90 days at 2.4 GiB a day is about 216 GiB of raw text. VictoriaLogs typically stores repetitive system logs at a tenth of that or less, so about 20 to 25 GiB. 50Gi leaves room for bursts, growth and production's own mix.
+- **`vlogs`:** at the measured 25 MB a day, 90 days is 2 to 3 GB, less after rc.9's filters. 50Gi leaves room for bursts, growth and production's own mix.
 - **`vlogs-audit`:** sign-in lines are usually few; a host exposed to password guessing can log thousands a day, still small for this store. The API audit log, once on, is metadata only. 20Gi for a year is generous.
 
 After a week, check how full each volume is (Grafana, Disks dashboard, or `kubectl -n glerp-monitoring exec glerp-monitoring-vlogs-0 -- df -h /data`). If a volume needs more room, expand its PVC; Longhorn supports that. `victoriaLogs.stores[].size` only applies to new volumes.
@@ -60,6 +76,8 @@ After a week, check how full each volume is (Grafana, Disks dashboard, or `kubec
 | SSHLoginFailuresHigh | ≥ `sshFailuresPer5m` (10) failed SSH logins on one host | 5 min | warning: email + Karma |
 | SSHRootLogin | an accepted SSH login as root | 5 min | warning: email + Karma |
 | SecretsOrPermissionsChangedByPerson | a person (not a `system:` account) created, changed or deleted a Secret, Role, RoleBinding, ClusterRole or ClusterRoleBinding | 15 min | info: one email (repeats every 5 days at most) + Karma |
+
+Each built-in log alert stays open for `victoriaLogs.alerts.keepFiringFor` (1h) after its last match. Each rule looks at one window at a time, so without it an alert closed at the next quiet window: on dev the SSH alert was in Karma for only 5 minutes, and each burst sent a firing and a resolved email (2026-12-25).
 
 The labels are plain (`host`, `user`, `verb`, `resource`, `namespace`, `cluster`), so Karma filters and silences work on them. Add your own rules under `victoriaLogs.alerts.rules`. They are vmalert groups with `type: vlogs` and LogsQL queries ending in `| stats …`, grouped by `cluster`.
 
@@ -145,7 +163,7 @@ General pod logs from those systems stay where they are. Nothing is set up until
 
 2026-12-24, dev, namespace glerp-alerting-dev:
 - **Vector config.** `vector validate` passed on the rendered config for each combination: default, without the journal, without the audit log, remote sinks with basic auth, and (rc.2) audit-only.
-- **Vector tests.** `vector test` passes `tests/vector/vector_test.yaml`: 8 tests, including the excluded container (see `charts/glerp-monitoring-agent/tests/README.md`).
+- **Vector tests.** `vector test` passes `tests/vector/vector_test.yaml`: 16 tests since rc.9, including the excluded containers, the warnings-only containers' info lines (logrus, slog and klog), another container's info line kept, and the colour codes (see `charts/glerp-monitoring-agent/tests/README.md`). With the warnings-only list emptied, exactly the three info-line tests fail.
 - **Stores.** Both ran on 2 Gi encrypted volumes, alongside vmalert pointed at a test Alertmanager. A test Vector ran the chart's transforms over sample audit and SSH lines from a ConfigMap.
 - **No bodies.** In the store, the audit events had metadata only. A search for the sample password found nothing.
 - **Log alerts.**

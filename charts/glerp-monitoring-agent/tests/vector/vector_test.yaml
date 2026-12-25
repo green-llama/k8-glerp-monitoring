@@ -94,6 +94,109 @@ tests:
           kubernetes.pod_namespace: cattle-monitoring-system
           kubernetes.container_name: pushprox-client
     no_outputs_from: [k8s_system]
+  - name: pushprox-proxy (vector.excludeContainers) is dropped
+    inputs:
+      - insert_at: k8s_system
+        type: log
+        log_fields:
+          message: 'time=2026-12-25T21:30:00Z level=INFO source=main.go:1 msg="Got /push" scrape_id=1'
+          kubernetes.pod_namespace: cattle-monitoring-system
+          kubernetes.container_name: pushprox-proxy
+    no_outputs_from: [k8s_system]
+  - name: warnings-only container drops its info line (logrus)
+    inputs:
+      - insert_at: k8s_system
+        type: log
+        log_fields:
+          message: 'time="2026-12-25T21:30:00Z" level=info msg="CheckEngineImageReadiness: nodes [cn01] don''t have the engine image"'
+          kubernetes.pod_namespace: longhorn-system
+          kubernetes.container_name: longhorn-manager
+    no_outputs_from: [k8s_system]
+  - name: warnings-only container drops its info line (slog, upper case)
+    inputs:
+      - insert_at: k8s_system
+        type: log
+        log_fields:
+          message: 'level=INFO msg="Collecting alerts and silences" alertmanager=glerp'
+          kubernetes.pod_namespace: glerp-monitoring
+          kubernetes.container_name: karma
+    no_outputs_from: [k8s_system]
+  - name: warnings-only container drops its info line (klog)
+    inputs:
+      - insert_at: k8s_system
+        type: log
+        log_fields:
+          message: 'I1225 21:30:00.000000       1 panic.go:123] "HTTP" verb="GET" URI="/apis/custom.metrics.k8s.io/v1beta1"'
+          kubernetes.pod_namespace: cattle-monitoring-system
+          kubernetes.container_name: prometheus-adapter
+    no_outputs_from: [k8s_system]
+  - name: warnings-only container keeps its warning
+    inputs:
+      - insert_at: k8s_system
+        type: log
+        log_fields:
+          message: 'time="2026-12-25T21:30:00Z" level=warning msg="Instance manager pod is deleted or not running, recreating the pod"'
+          kubernetes.pod_namespace: longhorn-system
+          kubernetes.pod_name: longhorn-manager-abc
+          kubernetes.container_name: longhorn-manager
+          kubernetes.pod_node_name: wn01
+    outputs:
+      - extract_from: k8s_shape
+        conditions:
+          - type: vrl
+            source: |
+              assert_eq!(.container, "longhorn-manager")
+              assert!(contains(string!(.message), "level=warning"))
+  - name: warnings-only container keeps its klog error
+    inputs:
+      - insert_at: k8s_system
+        type: log
+        log_fields:
+          message: 'E1225 21:30:00.000000       1 wrap.go:54] timeout or abort while handling: method=GET URI="/apis/custom.metrics.k8s.io/v1beta1"'
+          kubernetes.pod_namespace: cattle-monitoring-system
+          kubernetes.pod_name: prometheus-adapter-abc
+          kubernetes.container_name: prometheus-adapter
+          kubernetes.pod_node_name: wn01
+    outputs:
+      - extract_from: k8s_shape
+        conditions:
+          - type: vrl
+            source: |
+              assert_eq!(.container, "prometheus-adapter")
+              assert!(starts_with(string!(.message), "E1225"))
+  - name: info line from another container is kept (etcd leader change)
+    inputs:
+      - insert_at: k8s_system
+        type: log
+        log_fields:
+          message: '{"level":"info","ts":"2026-12-25T21:30:00Z","logger":"raft","msg":"raft.node: 1 elected leader 1 at term 2"}'
+          kubernetes.pod_namespace: kube-system
+          kubernetes.pod_name: etcd-cn01
+          kubernetes.container_name: etcd
+          kubernetes.pod_node_name: cn01
+    outputs:
+      - extract_from: k8s_shape
+        conditions:
+          - type: vrl
+            source: |
+              assert_eq!(.container, "etcd")
+              assert!(contains(string!(.message), "elected leader"))
+  - name: terminal colour codes are removed (Traefik)
+    inputs:
+      - insert_at: k8s_system
+        type: log
+        log_fields:
+          message: "\e[90m2026-12-25T21:57:43Z\e[0m \e[31mERR\e[0m \e[1mError configuring TLS\e[0m"
+          kubernetes.pod_namespace: traefik-system
+          kubernetes.pod_name: traefik-abc
+          kubernetes.container_name: traefik
+          kubernetes.pod_node_name: wn01
+    outputs:
+      - extract_from: k8s_shape
+        conditions:
+          - type: vrl
+            source: |
+              assert_eq!(.message, "2026-12-25T21:57:43Z ERR Error configuring TLS")
   - name: Rancher audit event keeps allow-listed metadata only
     inputs:
       - insert_at: rancher_audit_shape

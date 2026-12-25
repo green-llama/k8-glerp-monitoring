@@ -313,7 +313,8 @@ Optional, each off by default:
   alerts as silences that record who made them. [docs/karma.md](docs/karma.md)
 - **Log stores** (`victoriaLogs.*`): VictoriaLogs on encrypted volumes, pod and system logs for 90
   days and audit, SSH and sudo for a year, filled by the agent's Vector. Log alerts (failed SSH logins,
-  root SSH, Secret and RBAC changes by people) go to the cluster's Alertmanager. The log search page
+  root SSH, Secret and RBAC changes by people) go to the cluster's Alertmanager, and stay open an hour
+  after their last match (`victoriaLogs.alerts.keepFiringFor`). The log search page
   (`victoriaLogs.ui.hosts`) is VictoriaLogs' own UI behind the Google sign-in.
   [docs/logging.md](docs/logging.md)
 - **Log intake** (`ingest.*`): log writes only, for systems with no log store of their own.

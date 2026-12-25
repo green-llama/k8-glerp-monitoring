@@ -138,9 +138,16 @@ vector:
     # name: OpenSSH 9.8+ (EL9's 9.9p1) logs sign-ins as sshd-session, which a list of names
     # (sshd, sudo, su) missed (dev, 2026-12-25).
     facilities: ["4", "10"]
-  # Containers whose logs are dropped: Rancher's pushprox-client writes a line per scrape,
-  # about half of dev's system logs (2026-12-24).
-  excludeContainers: [pushprox-client]
+  # Containers whose logs are dropped. Rancher's pushprox-client and pushprox-proxy write a
+  # line per scrape: about half of dev's system logs and 9 % of the rest (2026-12-24/25).
+  excludeContainers: [pushprox-client, pushprox-proxy]
+  # Containers whose info and debug lines are dropped. Their warnings and errors are kept, and
+  # so is any line whose level isn't recognised (level=info|debug|trace in any case, JSON
+  # "level":"info", klog's I prefix). Each repeats status lines thousands of times an hour
+  # (dev, 2026-12-25): longhorn-manager about 30,000 an hour on the control-plane nodes,
+  # longhorn-csi-plugin its capacity checks, prometheus-adapter each API request, Karma each
+  # Alertmanager poll.
+  warningsOnlyContainers: [longhorn-manager, longhorn-csi-plugin, prometheus-adapter, karma]
   sink:
     # This cluster's stores (glerp-monitoring, dev and production), in-cluster:
     #   http://glerp-monitoring-vlogs.glerp-monitoring.svc:9428 and -vlogs-audit
