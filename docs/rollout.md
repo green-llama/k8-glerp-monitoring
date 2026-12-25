@@ -153,7 +153,9 @@ What the answers decide:
 
 ## 1. Dev
 
-On dev, 1.2 and 1.3 ran on rc.2 (2026-12-25). In rc.2 the routes of Karma and the log search page had no `kubernetes.io/ingress.class: traefik`, so Traefik ignored them (404). rc.3 adds it, as every GLerp route has it. Dev then upgrades both releases to rc.3, with their values unchanged.
+On dev, 1.2 and 1.3 ran on rc.2 (2026-12-25). In rc.2 the routes of Karma and the log search page had no `kubernetes.io/ingress.class: traefik`, so Traefik ignored them (404). rc.3 adds it, as every GLerp route has it. Dev then upgraded both releases to rc.3, with their values unchanged, and Vector turned on.
+
+On rc.3, Vector crashed on every node: SELinux (enforcing) refused `container_t` any `create` in its checkpoint directory on the node (`/var/lib/vector`, labelled `container_var_lib_t`). From agent rc.4, Vector runs with the SELinux type `spc_t`, as node-exporter does (owner-approved 2026-12-25, for dev and production).
 
 ### 1.1 Grafana basic sign-in (Rancher Monitoring)
 
@@ -177,9 +179,9 @@ kubectl -n cattle-monitoring-system get cm rancher-monitoring-grafana --request-
 
 Back-out: set it back to `false`.
 
-### 1.2 Install glerp-monitoring-agent 1.0.0-rc.3
+### 1.2 Install glerp-monitoring-agent 1.0.0-rc.4
 
-In Rancher, on the dev cluster: Apps, Charts, `glerp-monitoring-agent`, version `1.0.0-rc.3`, namespace `glerp-monitoring`, name `glerp-monitoring-agent`. Values:
+In Rancher, on the dev cluster: Apps, Charts, `glerp-monitoring-agent`, version `1.0.0-rc.4`, namespace `glerp-monitoring`, name `glerp-monitoring-agent`. Values:
 
 ```yaml
 cluster:

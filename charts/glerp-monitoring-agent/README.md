@@ -142,7 +142,7 @@ Vector runs on every node and collects:
 - the Kubernetes audit log, on control-plane nodes;
 - SSH and sudo from the journal.
 
-Every event gets a `cluster` field. Client application logs are not collected. Vector sends one request per sink every `vector.batchSeconds` (10 s), and buffers up to `vector.bufferBytes` per node on disk while a store is unreachable. It needs host paths, so its namespace must allow privileged pods.
+Every event gets a `cluster` field. Client application logs are not collected. Vector sends one request per sink every `vector.batchSeconds` (10 s), and buffers up to `vector.bufferBytes` per node on disk while a store is unreachable. It needs host paths, so its namespace must allow privileged pods. It runs with the SELinux type `spc_t`: with a container's own type, SELinux stops it writing its checkpoint directory on the node and reading the node's logs.
 
 A cluster without stores of its own can send only its audit and sign-in logs to another cluster's log intake: `auditUrl: https://<intake host>/vlogs-audit`, `basicAuthSecret` (a Secret with `username` and `password`), and no `generalUrl`. Whether the management cluster and Harvester do this is not decided yet. More in [docs/logging.md](https://github.com/green-llama/k8-glerp-monitoring/blob/main/docs/logging.md).
 

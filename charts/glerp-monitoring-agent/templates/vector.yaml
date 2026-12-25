@@ -93,6 +93,12 @@ spec:
             readOnlyRootFilesystem: true
             allowPrivilegeEscalation: false
             capabilities: {drop: [ALL], add: [DAC_READ_SEARCH]}
+            # SELinux: a container's own type (container_t) may not create anything in the host
+            # directory /var/lib/vector (container_var_lib_t on these nodes) or read the node's
+            # journal (syslogd_var_run_t). spc_t, as node-exporter and kube-bench run on these
+            # clusters. It's set here, not as a per-node policy module, so a node rebuild can't
+            # undo it. Ignored on nodes without SELinux.
+            seLinuxOptions: {type: spc_t}
           volumeMounts:
             - {name: config, mountPath: /etc/vector, readOnly: true}
             - {name: data, mountPath: /vector-data}

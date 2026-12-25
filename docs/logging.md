@@ -93,6 +93,7 @@ Vector's requirements:
 - It needs host paths (`/var/log`, the RKE2 audit log, the journal), and runs as root with only `DAC_READ_SEARCH`.
 - It needs a ClusterRole to read pod and namespace metadata.
 - Its namespace must allow privileged pods: Pod Security level `privileged`, or no PSA enforce label.
+- It runs with the SELinux type `spc_t`, as node-exporter and kube-bench do here. With a container's own type (`container_t`), SELinux stops it writing its checkpoint directory on the node (`/var/lib/vector`) and reading the node's logs. The chart sets the type, so a node rebuild can't undo it.
 
 It sends one request per store every `vector.batchSeconds` (10 s). While a store is unreachable, each node buffers up to `vector.bufferBytes` (512 MiB) on disk and sends it later.
 

@@ -122,8 +122,8 @@ alertmanager:
     slack: {enabled: false, secret: slack-alertmanager-secret, key: webhook_url}
 
 # ── Logs: Vector (DaemonSet) ─────────────────────────────────────────────────
-# Needs hostPath mounts: the namespace must allow privileged pods. Customer application
-# logs are not collected. docs/logging.md
+# Needs hostPath mounts and runs with the SELinux type spc_t: the namespace must allow
+# privileged pods. Customer application logs are not collected. docs/logging.md
 vector:
   enabled: false
   image: timberio/vector:0.64.0-debian   # debian: has journalctl for the journald source
