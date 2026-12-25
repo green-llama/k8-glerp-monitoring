@@ -77,6 +77,8 @@ After a week, check how full each volume is (Grafana, Disks dashboard, or `kubec
 | SSHRootLogin | an accepted SSH login as root | 5 min | warning: email + Karma |
 | SecretsOrPermissionsChangedByPerson | a person (not a `system:` account) created, changed or deleted a Secret, Role, RoleBinding, ClusterRole or ClusterRoleBinding | 15 min | info: one email (repeats every 5 days at most) + Karma |
 
+SecretsOrPermissionsChangedByPerson reads only the Kubernetes API audit log (`log_source="k8s-audit"`). Until RKE2 writes that log (SOC 2 G-10 part 1), the rule runs on an empty source and can't fire, so it isn't coverage yet. The two SSH alerts read the journal's sign-in lines, which arrive today.
+
 Each built-in log alert stays open for `victoriaLogs.alerts.keepFiringFor` (1h) after its last match. Each rule looks at one window at a time, so without it an alert closed at the next quiet window: on dev the SSH alert was in Karma for only 5 minutes, and each burst sent a firing and a resolved email (2026-12-25).
 
 The labels are plain (`host`, `user`, `verb`, `resource`, `namespace`, `cluster`), so Karma filters and silences work on them. Add your own rules under `victoriaLogs.alerts.rules`. They are vmalert groups with `type: vlogs` and LogsQL queries ending in `| stats …`, grouped by `cluster`.
