@@ -24,7 +24,7 @@ VictoriaLogs has one retention period per instance, which is why there are two s
 - Request and response bodies from the audit log. Vector keeps the metadata only: who, what verb, which object, result code. It deletes `requestObject` and `responseObject` before sending, so Secret and ConfigMap contents never reach the store. This holds whatever level the cluster's audit policy logs at, and a unit test checks it.
 - Request and response bodies and headers from Rancher's audit log (management cluster only, if it ever sends). Vector keeps an allow-list of metadata fields and drops everything else. A unit test checks this too.
 - Rancher's `pushprox-client` lines (`vector.excludeContainers`): a line per scrape, nothing worth keeping.
-- The rest of a pod log line over 256 KiB (`vector.maxLineBytes`). The line is cut there, with a `..TRUNCATED` suffix. Without the cap, a container writing one endless line (a progress bar redrawn with `\r`) made Vector join it in memory until it was OOM-killed, on every restart.
+- The rest of a pod log line over 256 KiB (`vector.maxLineBytes`). The line is cut there, with a `..TRUNCATED` suffix. The runtime splits long lines into 16 KiB pieces, and without a cap Vector joins a line of any length in memory.
 
 Both stores use the encrypted StorageClass (`victoriaLogs.storageClass`, default `longhorn-crypto-mariadb-rwo`), because logs can contain client content.
 
@@ -92,9 +92,10 @@ vector:
 
 Vector's requirements:
 - It needs host paths (`/var/log`, the RKE2 audit log, the journal), and runs as root with only `DAC_READ_SEARCH`.
-- It needs a ClusterRole to read pod and namespace metadata.
+- It needs a ClusterRole to read pod, namespace and node metadata.
 - Its namespace must allow privileged pods: Pod Security level `privileged`, or no PSA enforce label.
 - It runs with the SELinux type `spc_t`, as node-exporter and kube-bench do here. With a container's own type (`container_t`), SELinux stops it writing its checkpoint directory on the node (`/var/lib/vector`) and reading the node's logs. The chart sets the type, so a node rebuild can't undo it.
+- It runs 2 worker threads (`vector.threads`) and copies only the namespace, pod, container and node names onto each line. With Vector's defaults (a thread per CPU core, and every node, namespace and pod label and annotation copied onto each line), its memory grows with the node: dev's GPU node was OOM-killed at 1Gi within seconds of the first start (2026-12-25).
 
 It sends one request per store every `vector.batchSeconds` (10 s). While a store is unreachable, each node buffers up to `vector.bufferBytes` (512 MiB) on disk and sends it later.
 

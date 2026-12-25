@@ -148,8 +148,13 @@ vector:
   batchSeconds: 10           # one request per sink per node every 10 s at most
   bufferBytes: 536870912     # 512 MiB on-disk buffer per node while the store is unreachable
   maxLineBytes: 262144       # 256 KiB: longer pod log lines are cut, with a "..TRUNCATED" suffix
+  # Worker threads. Vector's default is one per CPU core, and its buffers hold 1000 events per
+  # thread, so its memory grew with the node's size. 2 threads read dev's largest node backlog
+  # (155 MiB) in about 25 s.
+  threads: 2
   resources:
     requests: {cpu: 20m, memory: 64Mi}
-    # 1Gi: the first start (no checkpoints yet) reads every existing log of the watched pods.
-    # At 512Mi, dev's worker nodes were OOM-killed once on that first start (2026-12-25).
+    # The first start (no checkpoints yet) reads every existing log of the watched pods at once.
+    # Tested with dev's largest node backlog: under 200 MiB with 2 threads and only the stored
+    # pod fields (940 MiB with a thread per core and every label copied, 2026-12-25).
     limits: {memory: 1Gi}

@@ -152,10 +152,24 @@ sources:
     # never opened, rather than read and dropped. It also keeps the first start, which reads
     # every existing log of the watched pods, within the memory limit.
     extra_namespace_label_selector: {{ printf "kubernetes.io/metadata.name in (%s)" (join "," $watched) | quote }}
-    # The runtime splits lines over 16 KiB into partial chunks, and Vector joins them in memory.
-    # Without a cap, one endless line (a progress bar redrawn with \r, a dump) grows until the
-    # pod is OOM-killed, and every restart re-reads it (dev's worker nodes, 2026-12-25). Longer
-    # lines are cut at the cap with a "..TRUNCATED" suffix.
+    # Copy onto each line only the pod fields k8s_shape stores (namespace, pod, container, node).
+    # By default Vector also copies the node's labels and the namespace's and pod's labels and
+    # annotations, and holds those copies in its buffers until k8s_shape deletes them: on dev's
+    # GPU node (110 labels) that filled 1Gi within seconds of the first start (2026-12-25).
+    pod_annotation_fields:
+      pod_uid: ""
+      pod_ip: ""
+      pod_ips: ""
+      pod_labels: ""
+      pod_annotations: ""
+      pod_owner: ""
+      container_id: ""
+      container_image: ""
+      container_image_id: ""
+    namespace_annotation_fields: {namespace_labels: "", namespace_annotations: ""}
+    node_annotation_fields: {node_labels: ""}
+    # The runtime splits lines over 16 KiB into partial chunks, and Vector joins them in memory,
+    # by default with no limit. Longer lines are cut at the cap with a "..TRUNCATED" suffix.
     max_merged_line_bytes: {{ int .Values.vector.maxLineBytes }}
     max_merged_line_action: truncate
   {{- if $v.auditLog.enabled }}
@@ -298,7 +312,7 @@ batch:
 # Keep logs on the node's disk while the store is unreachable (cluster restart, network).
 buffer:
   type: disk
-  max_size: {{ .Values.vector.bufferBytes }}
+  max_size: {{ int64 .Values.vector.bufferBytes }}
   when_full: block
 {{- end }}
 

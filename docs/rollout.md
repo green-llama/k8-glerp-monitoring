@@ -159,7 +159,7 @@ On rc.3, Vector crashed on every node: SELinux (enforcing) refused `container_t`
 
 On rc.4, Vector ran, but its first start on the four worker nodes was OOM-killed once at 512Mi. With no checkpoints yet, it read every existing pod log on the node, client pods included, before dropping what it doesn't keep. From agent rc.5, Vector watches only the pods in `vector.namespaces` (it never opens other namespaces' log files), and its memory limit is 1Gi.
 
-On rc.5, wn04's Vector was still OOM-killed at 1Gi, about a second after opening the pod log files, on every restart. The runtime splits lines over 16 KiB into partial chunks, and Vector joined them in memory without a limit. From agent rc.6, a joined line is cut at 256 KiB (`vector.maxLineBytes`).
+On rc.5, wn04's Vector was still OOM-killed at 1Gi, seconds after opening the pod log files, on every restart. rc.6 cut joined lines at 256 KiB (`vector.maxLineBytes`), which didn't help: wn04 has no line that long. The kernel's OOM report showed the memory was Vector's own, and a local test with wn04's backlog (155 MiB) reproduced it. Vector ran a worker thread per CPU core, its buffers hold 1000 events per thread, and every buffered line carried a copy of the node's labels (110 on wn04, the GPU node) and the namespace's and pod's labels and annotations. From agent rc.7, Vector runs 2 threads (`vector.threads`) and copies only the pod fields it stores: 189 MiB instead of 940 MiB in the test.
 
 ### 1.1 Grafana basic sign-in (Rancher Monitoring)
 
@@ -183,9 +183,9 @@ kubectl -n cattle-monitoring-system get cm rancher-monitoring-grafana --request-
 
 Back-out: set it back to `false`.
 
-### 1.2 Install glerp-monitoring-agent 1.0.0-rc.6
+### 1.2 Install glerp-monitoring-agent 1.0.0-rc.7
 
-In Rancher, on the dev cluster: Apps, Charts, `glerp-monitoring-agent`, version `1.0.0-rc.6`, namespace `glerp-monitoring`, name `glerp-monitoring-agent`. Values:
+In Rancher, on the dev cluster: Apps, Charts, `glerp-monitoring-agent`, version `1.0.0-rc.7`, namespace `glerp-monitoring`, name `glerp-monitoring-agent`. Values:
 
 ```yaml
 cluster:

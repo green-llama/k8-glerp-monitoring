@@ -84,6 +84,10 @@ spec:
           env:
             - name: VECTOR_SELF_NODE_NAME
               valueFrom: {fieldRef: {fieldPath: spec.nodeName}}
+            # A fixed number of worker threads (vector.threads), not one per CPU core: Vector's
+            # buffers hold 1000 events per thread, so its memory would grow with the node's size.
+            - name: VECTOR_THREADS
+              value: {{ max 1 (int .Values.vector.threads) | quote }}
           resources:
             {{- toYaml .Values.vector.resources | nindent 12 }}
           securityContext:
