@@ -112,7 +112,7 @@ The route passes on only three things:
 - `/select/`, the page and the query API;
 - the sign-in's callback path (`victoriaLogs.ui.signInCallbackPath`, `/_oauth`), which the sign-in answers itself.
 
-Writes (`/insert/`), `/metrics` and `/internal/` are not reachable this way. Anyone who can pass the Google sign-in can search, the same people as for Karma and Maintenance Admin.
+Each host's `https://<host>/_oauth` must be registered with the Google OAuth client, as for Karma ([rollout.md](rollout.md#google-sign-in-callbacks-one-time-both-clusters)). Writes (`/insert/`), `/metrics` and `/internal/` are not reachable this way. Anyone who can pass the Google sign-in can search, the same people as for Karma and Maintenance Admin.
 
 Examples (LogsQL; pick the time range at the top of the page):
 - `* | stats by (log_source, namespace) count()`: what is arriving

@@ -41,6 +41,8 @@ glerpIssue:
 
 Karma sits behind the same Google sign-in as Maintenance Admin (`google-mfa`). That middleware passes the signed-in email in `X-Forwarded-User`, checked on production on 2026-12-24. Karma takes it as the author of each silence, so silences carry the person's email rather than a typed name.
 
+`google-mfa` sends each host back to its own `https://<host>/_oauth`, so a new or changed `karma.host` needs that callback added to the Google OAuth client first ([rollout.md](rollout.md#google-sign-in-callbacks-one-time-both-clusters)).
+
 Silences that Maintenance Admin makes for maintenance windows are signed with the email of the person who scheduled the window, and carry a `cluster` matcher.
 
 ## Checks after install

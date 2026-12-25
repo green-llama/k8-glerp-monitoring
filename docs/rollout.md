@@ -31,10 +31,26 @@ On both clusters:
 - Pods with host paths, as Vector needs, are admitted in `glerp-monitoring`.
 - The encrypted StorageClasses use one cluster-wide key, so new log volumes need nothing extra.
 - Rancher's Grafana keeps its admin login in the Secret `grafana-admin`. It refuses that login on its API (`[auth.basic] enabled = false`).
+- Google sign-in (`google-mfa`) sends each host back to its own `https://<host>/_oauth`, on both clusters, through one Google OAuth client. Dev's forward-auth has an auth host, but its `COOKIE_DOMAIN` includes `:10443`, so it never matches a host and the auth host is never used. Every new host behind `google-mfa` therefore needs its callback registered (below).
 
 Production only:
 - external-dns publishes every route name under greenllama.tech. There is no wildcard record.
 - The receiver Secrets are `alertmanager-smtp-secret` (`smtp_auth_password`) and `telegram-alertmanager-secret` (`bot_token`).
+
+### Google sign-in callbacks (one time, both clusters)
+
+Before opening Karma or the log search page: in Google Cloud Console, APIs & Services, Credentials, open the OAuth client that already lists `https://maintenance.dev.greenllama.tech:10443/_oauth`, and add these Authorized redirect URIs:
+
+```
+https://alerts.dev.greenllama.tech:10443/_oauth
+https://logs.dev.greenllama.tech:10443/_oauth
+https://logs-audit.dev.greenllama.tech:10443/_oauth
+https://alerts.greenllama.tech/_oauth
+https://logs.greenllama.tech/_oauth
+https://logs-audit.greenllama.tech/_oauth
+```
+
+Without them Google stops the sign-in with `redirect_uri_mismatch`. To see which callback a host uses, open it without signing in and read `redirect_uri` in the redirect: `curl -s -o /dev/null -D - https://<host>/ | grep -i location`.
 
 ### Gating checks (read-only)
 
@@ -167,10 +183,12 @@ Check:
 kubectl -n cattle-monitoring-system get externalsecret,pushsecret,alertmanagerconfig --request-timeout=10s
 kubectl -n cattle-monitoring-system logs deploy/rancher-monitoring-operator --since=10m --request-timeout=10s | grep -i alertmanagerconfig | tail -5
 kubectl -n glerp-monitoring get pods -l app.kubernetes.io/instance=glerp-monitoring-agent --request-timeout=10s
+kubectl -n cattle-monitoring-system exec alertmanager-rancher-monitoring-alertmanager-0 -c alertmanager --request-timeout=20s -- amtool config show --alertmanager.url=http://localhost:9093 | grep -E '^- name: cattle-monitoring-system/glerp-monitoring'
 ```
 
-- The ExternalSecrets show `SecretSynced` and the PushSecrets `Synced`, within a minute.
+- The ExternalSecrets show `SecretSynced` and the PushSecrets `Synced`, within a minute. This also proves the Vault policies: the PushSecrets need the write role, the ExternalSecrets the read role.
 - Two AlertmanagerConfigs are listed: 2.x's `glerp-monitoring` and the agent's `glerp-monitoring-agent`. The operator logs no error for the agent's.
+- Alertmanager's loaded receivers include the agent's: `cattle-monitoring-system/glerp-monitoring-agent/email-alerts`, `email-digest` and `messaging-critical` (with Telegram on), next to 2.x's. The operator leaves out an AlertmanagerConfig whose Secrets are missing, so this is the proof the agent's delivery works.
 - A Vector pod runs on every node.
 - Each alert may be emailed twice until step 1.3.
 
@@ -178,7 +196,7 @@ Back-out: uninstall the agent (Apps, Installed Apps, `glerp-monitoring-agent`, D
 
 ### 1.3 Upgrade glerp-monitoring to 3.0.0-rc.2
 
-Do this straight after 1.2. In Rancher, on the dev cluster: Apps, Installed Apps, `glerp-monitoring`, Upgrade, version `3.0.0-rc.2`, Edit YAML.
+Do this once 1.2's checks pass; if the agent's receivers are missing, 2.x's delivery is still in place to fall back on. Until then each alert may be emailed twice. The two releases' Longhorn and Velero scrapes carry the same labels, so their series merge rather than double, and no storage alert can fire from the overlap. In Rancher, on the dev cluster: Apps, Installed Apps, `glerp-monitoring`, Upgrade, version `3.0.0-rc.2`, Edit YAML.
 
 1. Remove the blocks that moved to the agent in step 1.2: `alertmanager`, `emailDigest`, `healthchecks`, `harvester`, `vector`, `longhorn`, `directpv`, and the `alerts.*` thresholds listed there. The chart stops and names any that are left.
 2. Remove `maintenanceAdmin.grafanaToken` and `maintenanceAdmin.auth.password`, and any old `karma.*` keys (the chart names those too).
