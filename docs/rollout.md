@@ -686,13 +686,14 @@ Checks:
   kubectl get --raw "$P?query=sum(increase(alertmanager_alerts_received_total%5B10m%5D))" --request-timeout=10s | grep -o '"value":\[[^]]*\]'
   ```
 
-- A site's pod is refused by all three. Use Green Llama's own site: `glfam` on dev, `greenllama` on production. Each line prints `urllib.error.URLError: <urlopen error timed out>`:
+- A site's pod is refused by all four: rc.7's log store and rc.8's three. Use Green Llama's own site: `glfam` on dev, `greenllama` on production. Each line names the address, then `urllib.error.URLError: <urlopen error timed out>`; an address that answers prints `reachable 200` instead. (Filter out kubectl's `command terminated` line: with only `tail -1` that line is all you see, whatever the error.)
 
   ```bash
   NS=glfam   # production: NS=greenllama
   D=$(kubectl -n $NS get deploy -o name --request-timeout=10s | grep -- '-gunicorn$')
-  for u in http://rancher-monitoring-alertmanager.cattle-monitoring-system.svc:9093/-/ready http://glerp-monitoring-karma.glerp-monitoring.svc/health http://glerp-monitoring-prometheus-pushgateway.glerp-monitoring.svc:9091/-/ready; do
-    kubectl -n $NS exec "$D" --request-timeout=30s -- python3 -c "import sys,urllib.request; urllib.request.urlopen(sys.argv[1], timeout=5)" "$u" 2>&1 | tail -1
+  for u in http://glerp-monitoring-vlogs.glerp-monitoring.svc:9428/health http://rancher-monitoring-alertmanager.cattle-monitoring-system.svc:9093/-/ready http://glerp-monitoring-karma.glerp-monitoring.svc/health http://glerp-monitoring-prometheus-pushgateway.glerp-monitoring.svc:9091/-/ready; do
+    printf '%s  ' "${u#http://}"
+    kubectl -n $NS exec "$D" --request-timeout=30s -- python3 -c "import sys,urllib.request; print('reachable', urllib.request.urlopen(sys.argv[1], timeout=5).status)" "$u" 2>&1 | grep -v '^command terminated' | tail -1
   done
   ```
 
