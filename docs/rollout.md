@@ -619,7 +619,7 @@ Checks:
 - Both policies exist (also listed: `glerp-monitoring-maintenance-admin`): `kubectl -n glerp-monitoring get networkpolicy --request-timeout=10s`.
 - Vector still delivers: in the log search page, `_time:5m * | stats by (host) count() lines, max(_time) last` lists all 7 nodes, each with a time in the last minute.
 - The audit store too, through its own search page: run `sudo true` on any node, then search for `_time:5m program:sudo`. The line appears within about 20 seconds. On a quiet night the audit store gets nothing at all: it only receives sign-ins, sudo and su.
-- The log alerts still query their store. vmalert logs nothing when its queries succeed, so ask it for each rule's last result instead; it prints `3 "health":"ok"` and `3 "lastError":""`:
+- The log alerts still query their store. vmalert logs nothing when its queries succeed, so ask it for each rule's last result instead, at least 15 minutes after the upgrade (`logs.k8s-audit` runs every 15 minutes, `logs.ssh` every 5). It prints `3 "health":"ok"` and `3 "lastError":""`:
 
   ```bash
   kubectl get --raw /api/v1/namespaces/glerp-monitoring/services/glerp-monitoring-vmalert-logs:8880/proxy/api/v1/rules --request-timeout=10s | grep -o -E '"(health|lastError)":"[^"]*"' | sort | uniq -c
