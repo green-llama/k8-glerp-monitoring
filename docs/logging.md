@@ -20,7 +20,7 @@ Vector adds a `cluster` field to every event, from the agent's `cluster.name`. T
 VictoriaLogs has one retention period per instance, which is why there are two stores. Each store also deletes its oldest data before its volume is 85 % full (`victoriaLogs.maxDiskUsagePercent`), whatever the retention.
 
 **Not collected:**
-- Customer site logs. Vector watches only the pods in `vector.namespaces` (plus `cattle-system`, for Rancher's audit log), so it never opens the log files of customer namespaces. A filter after it drops them too, and Vector's unit tests check that filter.
+- Customer site logs. Vector watches only the pods in `vector.namespaces` (plus `cattle-system`, for Rancher's audit log), so it never opens the log files of customer namespaces. A filter after it drops them too, and Vector's unit tests check that filter. Customer sites' requests still reach the general store, in Traefik's access log (below).
 - Request and response bodies from the audit log. Vector keeps the metadata only: who, what verb, which object, result code. It deletes `requestObject` and `responseObject` before sending, so Secret and ConfigMap contents never reach the store. This holds whatever level the cluster's audit policy logs at, and a unit test checks it.
 - Request and response bodies and headers from Rancher's audit log (management cluster only, if it ever sends). Vector keeps an allow-list of metadata fields and drops everything else. A unit test checks this too.
 - Rancher's `pushprox-client` and `pushprox-proxy` lines (`vector.excludeContainers`): a line per scrape, nothing worth keeping.
@@ -29,7 +29,7 @@ VictoriaLogs has one retention period per instance, which is why there are two s
 
 Vector also removes terminal colour codes from pod log lines (Traefik writes them), so a search for `ERR` finds Traefik's errors.
 
-Both stores use the encrypted StorageClass (`victoriaLogs.storageClass`, default `longhorn-crypto-mariadb-rwo`), because logs can contain client content.
+Both stores use the encrypted StorageClass (`victoriaLogs.storageClass`, default `longhorn-crypto-mariadb-rwo`), because logs can contain client content. In particular, when Traefik's access log is on (it is on dev), Traefik writes a line for every request to every site, customer sites included: the time, the source address, the method, the path with its query, the status, the size and the route.
 
 ## Sizing
 
@@ -138,6 +138,8 @@ The route passes on only three things:
 - the sign-in's callback path (`victoriaLogs.ui.signInCallbackPath`, `/_oauth`), which the sign-in answers itself.
 
 Each host's `https://<host>/_oauth` must be registered with the Google OAuth client, as for Karma ([rollout.md](rollout.md#google-sign-in-callbacks-one-time-both-clusters)). Writes (`/insert/`), `/metrics` and `/internal/` are not reachable this way. Anyone who can pass the Google sign-in can search, the same people as for Karma and Maintenance Admin.
+
+Inside the cluster the stores have no sign-in of their own, and no NetworkPolicy limits which pods can reach them on port 9428: any pod, in any namespace, can search or write. Cluster administrators can also query them through the Kubernetes API.
 
 Examples (LogsQL; pick the time range at the top of the page):
 - `* | stats by (log_source, namespace) count()`: what is arriving
