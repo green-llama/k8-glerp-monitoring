@@ -663,7 +663,7 @@ Rendered with dev's and production's values, rc.8 differs from rc.7 by those thr
 
 Side effect: Rancher's own Alertmanager pages go through the Kubernetes API's proxy, which the policy refuses, so they no longer open. Karma replaces them. For Alertmanager's API from a shell, use the port-forward in 1.2.
 
-Production goes after rc.7 is live there, because rc.7's stores prove first that probes and Traefik work under a NetworkPolicy on production's network. Before production, read-only checks confirm three things: the Alertmanager selector matches one pod, Prometheus isn't on the host network, and only kube-bench and ZAP push to the Pushgateway. Those checks are sent separately, after dev passes.
+Production goes after rc.7 is live there, because rc.7's stores prove first that probes and Traefik work under a NetworkPolicy on production's network. Before upgrading production, run the read-only checks under "Before production" below and send the output to the Alert Management session. Upgrade once it has read them.
 
 On each cluster, dev first:
 1. Rancher: Apps, Installed Apps, `glerp-monitoring`, Upgrade, version `3.0.0-rc.8`, values unchanged.
@@ -702,17 +702,62 @@ Back-out:
 - If alerts stop reaching Alertmanager, delete its policy at once: `kubectl -n cattle-monitoring-system delete networkpolicy glerp-monitoring-alertmanager --request-timeout=10s`. Then upgrade back to 3.0.0-rc.7, values unchanged; otherwise the next upgrade recreates the policy.
 - Or turn one policy off: `karma.networkPolicy.enabled: false`, `alertmanagerNetworkPolicy.enabled: false`, or `prometheus-pushgateway.networkPolicy: null`.
 
+Dev done 2026-12-26, 16:43 UTC (revision 55):
+- Chart 3.0.0-rc.8 with the same 31 values as revision 54. The five policies are listed, and Alertmanager's.
+- From the Alert Management test namespace, Alertmanager, Karma and the Pushgateway time out. Prometheus and the log store, which these policies don't cover, answer.
+- In the 50 minutes after the upgrade, Prometheus sent 167 alerts to Alertmanager and Alertmanager received 167, with no errors and nothing dropped. Prometheus still scrapes Alertmanager and the Pushgateway.
+- Karma logged only INFO lines and kept collecting from Alertmanager. The log-alert rules are healthy, with no send errors. Nothing restarted.
+- Karma through Traefik: nobody had opened it since the upgrade. The search pages work through a policy with the same Traefik selector (21 pages served after rc.7).
+
+Before production (read-only). Run these before the upgrade: the Alertmanager query in 3 goes through the API proxy, which rc.8 closes. Each was tested on dev.
+
+```bash
+# 1. The Alertmanager policy selects one pod: alertmanager-rancher-monitoring-alertmanager-0
+kubectl -n cattle-monitoring-system get pods -l alertmanager=rancher-monitoring-alertmanager --request-timeout=10s
+# 2. Prometheus is on the pod network, so Alertmanager sees it as cattle-monitoring-system. Prints an empty line or false.
+kubectl -n cattle-monitoring-system get pod prometheus-rancher-monitoring-prometheus-0 -o jsonpath='{.spec.hostNetwork}{"\n"}' --request-timeout=10s
+# 3. No other sender: over 24 h Prometheus sent about as many alerts as Alertmanager received
+#    (dev: 5283 and 5291), and every open alert links to this cluster's Prometheus (one cluster id).
+P=/api/v1/namespaces/cattle-monitoring-system/services/http:rancher-monitoring-prometheus:9090/proxy/api/v1/query
+kubectl get --raw "$P?query=sum(increase(prometheus_notifications_sent_total%5B24h%5D))" --request-timeout=10s | grep -o '"value":\[[^]]*\]'
+kubectl get --raw "$P?query=sum(increase(alertmanager_alerts_received_total%5B24h%5D))" --request-timeout=10s | grep -o '"value":\[[^]]*\]'
+kubectl get --raw /api/v1/namespaces/cattle-monitoring-system/services/http:rancher-monitoring-alertmanager:9093/proxy/api/v2/alerts --request-timeout=10s | grep -o -E '"generatorURL":"[a-z]+://[^/"]+(/k8s/clusters/[^/"]+)?' | sort | uniq -c
+# 4. Only kube-bench and ZAP push to the Pushgateway
+kubectl get --raw "$P?query=count%20by%20(job)%20(push_time_seconds)" --request-timeout=10s | grep -o '"job":"[^"]*"'
+# 5. No route sends Traefik traffic to Alertmanager or the Pushgateway. Prints nothing.
+kubectl get ingressroute,ingress -A -o json --request-timeout=10s | grep -o -E '"name": "[^"]*(alertmanager|pushgateway)[^"]*"' | sort | uniq -c
+# 6. Policies already in cattle-monitoring-system (dev had none). Policies add up, so one already there doesn't conflict.
+kubectl -n cattle-monitoring-system get networkpolicy --request-timeout=10s
+```
+
 ## 3. After a day of normal email on each cluster
 
+A day of normal email means the agent has been in for at least a day, its routes have delivered email (the install's test alert counts), and no send has failed. The daily digest isn't the test: with nothing open it sends nothing, as on dev on 2026-12-26. Prometheus counts the last 24 hours. The first command prints 0 (failed sends), the second the emails sent:
+
+```bash
+P=/api/v1/namespaces/cattle-monitoring-system/services/http:rancher-monitoring-prometheus:9090/proxy/api/v1/query
+kubectl get --raw "$P?query=sum(increase(alertmanager_notifications_failed_total%5B24h%5D))" --request-timeout=10s | grep -o '"value":\[[^]]*\]'
+kubectl get --raw "$P?query=sum(increase(alertmanager_notifications_total%7Bintegration%3D%22email%22%7D%5B24h%5D))" --request-timeout=10s | grep -o '"value":\[[^]]*\]'
+```
+
+Before deleting anything, check that only the import reads the hand-made Secrets. The first two commands print 0. The import's PushSecrets show `None` for deletion, so removing them leaves Vault's copy:
+
+```bash
+kubectl -n cattle-monitoring-system get alertmanager,alertmanagerconfig -o yaml --request-timeout=10s | grep -c -E 'alertmanager-smtp-secret|telegram-alertmanager-secret'
+kubectl get pods,cronjobs -A -o yaml --request-timeout=30s | grep -c -E 'alertmanager-smtp-secret|telegram-alertmanager-secret'
+kubectl -n cattle-monitoring-system get externalsecret,pushsecret --request-timeout=10s
+kubectl -n cattle-monitoring-system get pushsecret -o custom-columns=NAME:.metadata.name,DELETION:.spec.deletionPolicy,UPDATE:.spec.updatePolicy --request-timeout=10s
+```
+
 On each cluster:
-1. In the agent's values, set `alertmanager.importExisting.smtp.enabled: false` and `alertmanager.importExisting.telegram.enabled: false`. The receiver Secrets keep coming from Vault.
+1. In the agent's values, set `alertmanager.importExisting.smtp.enabled: false` and `alertmanager.importExisting.telegram.enabled: false`. The receiver Secrets keep coming from Vault. False is the default, so `saved glerp-monitoring-agent` then shows no `importExisting` lines.
 2. Delete the hand-made Secrets:
 
    ```bash
    kubectl -n cattle-monitoring-system delete secret alertmanager-smtp-secret telegram-alertmanager-secret --request-timeout=10s
    ```
 
-3. In Grafana (Administration, Service accounts), delete the old service account that Maintenance Admin used in 2.x. The new one is `glerp-maintenance-admin`.
+3. In Grafana (Administration, Service accounts), delete the old service account that Maintenance Admin used in 2.x (the 2.x guide named it `maintenance-admin`). The new one is `glerp-maintenance-admin`, and Maintenance Admin now reads its token from `glerp-monitoring-maintenance-admin-grafana`.
 4. Check that delivery doesn't depend on what was removed. The receiver ExternalSecrets still show `SecretSynced` (`kubectl -n cattle-monitoring-system get externalsecret --request-timeout=10s`). The port-forward check in 1.2 still lists only the agent's receivers.
 5. Comment on huns8akihk.
 
