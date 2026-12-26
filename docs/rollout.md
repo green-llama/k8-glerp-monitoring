@@ -413,6 +413,31 @@ Back-out: set `directpv.enabled` back to `false` (upgrade, same version).
 
 Done 2026-12-26, about 00:26 UTC: 12 series again, 4 of 4 targets up (wn01 to wn04), the fullest volume 0.45 % used, no alert. Vector didn't restart.
 
+### 1.7 Upgrade dev to agent rc.10 and glerp-monitoring rc.5
+
+These fix what production showed in step 2.4: after a long outage the general log store was OOM-killed by the backlog, and Vector then stayed silent on one node for up to an hour. Neither needs a values change.
+- Agent rc.10: Vector retries a store at least every 10 s (`distribution.retry_max_duration_secs`). The default allows waits of up to an hour, with nothing logged meanwhile.
+- glerp-monitoring rc.5: both stores get a 512Mi memory request and a 2Gi limit (were 128Mi and 1Gi). In a test with a 4.2 million line backlog from 7 nodes, 1Gi was OOM-killed and 2Gi peaked at 1.3 GiB ([logging.md](logging.md#how-it-was-tested)).
+
+Agent first: Vector restarts on each node and continues from its checkpoints, while the stores are up. The stores then restart once, and every node is sending again within 10 s.
+
+1. Rancher, on the dev cluster: Apps, Installed Apps, `glerp-monitoring-agent`, Upgrade, version `1.0.0-rc.10`, values unchanged.
+2. Then `glerp-monitoring`, Upgrade, version `3.0.0-rc.5`, values unchanged. Both log stores restart.
+3. `saved glerp-monitoring-agent` and `saved glerp-monitoring`: the new chart versions, the same values as before, no `null`.
+
+Checks:
+- All Vector pods Ready with no restarts: `kubectl -n glerp-monitoring get pods -l app.kubernetes.io/name=vector -o wide --request-timeout=10s`.
+- Vector has the 10 s cap (prints 2, one per store): `kubectl -n glerp-monitoring get cm glerp-monitoring-agent-vector --request-timeout=10s -o jsonpath='{.data.vector\.yaml}' | grep -c retry_max_duration_secs`.
+- The stores have the new memory (prints 2Gi twice): `kubectl -n glerp-monitoring get sts glerp-monitoring-vlogs glerp-monitoring-vlogs-audit --request-timeout=10s -o jsonpath='{range .items[*]}{.spec.template.spec.containers[0].resources.limits.memory}{"\n"}{end}'`.
+- Every node is current in the general store, a few minutes after step 2 (7 rows, each `newest` within the last minute or two):
+
+  ```bash
+  q='_time:10m * | stats by (host) max(_time) newest, count() lines | sort by (host)'
+  kubectl get --raw "/api/v1/namespaces/glerp-monitoring/services/http:glerp-monitoring-vlogs:9428/proxy/select/logsql/query?query=$(python3 -c 'import sys,urllib.parse; print(urllib.parse.quote(sys.argv[1], safe=""))' "$q")" --request-timeout=60s
+  ```
+
+Back-out: upgrade each back to its previous version (agent rc.9, glerp-monitoring rc.4), values unchanged.
+
 ## 2. Production
 
 The same as dev, with production's names. Production goes from 2.6.1 straight to 3.0.0, so it also takes 2.7.0's changes ([upgrade-2.7.0.md](upgrade-2.7.0.md)):
@@ -524,6 +549,22 @@ As in step 1.4, at `https://alerts.greenllama.tech`, `https://logs.greenllama.te
   ```
 
 - In Karma, Silences: 2.6.1 left the silence of a deleted maintenance window running to its end time. Expire any silence whose window is gone.
+
+Done 2026-12-26, about 02:00 UTC:
+- Karma showed production's alerts after Google sign-in. A test alert reached the alert mailbox once, at 01:13 UTC.
+- Maintenance Admin opened with no second password. A test window made a Karma silence under the owner's Google identity, matching only GLerp alerts on prod-pec-cluster.
+- Logs showed in both search pages. A `logger -p authpriv.notice` line from cn01 reached the audit store. cn01 and cn02 simply had no older sign-in lines.
+- Disk thresholds: the owner set warning 90 % and critical 98 % in the agent, on production and dev. 2.6.1 had 90 and 95.
+
+One problem was found: the general store was OOM-killed 4 times at its 1Gi limit, the last at 01:23 UTC.
+- The agent went in at 00:48 (step 2.2) and the stores about 25 minutes later (step 2.3), so every node had a backlog when the stores started.
+- After 5 failures, Vector stops sending and retries after waits that double, with nothing logged meanwhile.
+- cn02's first wait began at 00:48:29. Its retry at about 01:22 met the OOM, so its next wait ran 34 minutes. It resumed at 01:56:45, and its backlog arrived, since the disk buffer had kept it. By 02:36 every node was current.
+- Step 2.5 fixes both causes.
+
+### 2.5 Upgrade production to agent rc.10 and glerp-monitoring rc.5
+
+As step 1.7, on the production cluster, once dev has passed 1.7's checks. Agent first, then glerp-monitoring; values unchanged. The same checks apply.
 
 ## 3. After a day of normal email on each cluster
 

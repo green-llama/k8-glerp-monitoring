@@ -206,9 +206,14 @@ victoriaLogs:
     - name: vlogs-audit      # Kubernetes and Rancher API audit, SSH and sudo
       retention: 365d
       size: 20Gi
+  # Each store's own `resources`, if set in `stores`, replaces this.
+  # 2Gi: a store that comes back after an outage gets every node's backlog at once. At 1Gi,
+  # production's general store was OOM-killed 4 times that way (2026-12-26). In a test with a
+  # 4.2 million line backlog from 7 nodes, 1Gi was OOM-killed and 2Gi peaked at 1.3 GiB.
+  # Normal use is about 400 MiB.
   resources:
-    requests: {cpu: 50m, memory: 128Mi}
-    limits: {memory: 1Gi}
+    requests: {cpu: 50m, memory: 512Mi}
+    limits: {memory: 2Gi}
   # Log search page: VictoriaLogs' own search UI, one hostname per store, behind the sign-in.
   ui:
     hosts: {}                # e.g. {vlogs: logs.greenllama.tech, vlogs-audit: logs-audit.greenllama.tech}

@@ -117,7 +117,9 @@ Vector's requirements:
 - It runs with the SELinux type `spc_t`, as node-exporter and kube-bench do here. With a container's own type (`container_t`), SELinux stops it writing its checkpoint directory on the node (`/var/lib/vector`) and reading the node's logs. The chart sets the type, so a node rebuild can't undo it.
 - It runs 2 worker threads (`vector.threads`) and copies only the namespace, pod, container and node names onto each line. With Vector's defaults (a thread per CPU core, and every node, namespace and pod label and annotation copied onto each line), its memory grows with the node: dev's GPU node was OOM-killed at 1Gi within seconds of the first start (2026-12-25).
 
-It sends one request per store every `vector.batchSeconds` (10 s). While a store is unreachable, each node buffers up to `vector.bufferBytes` (512 MiB) on disk and sends it later.
+It sends one request per store every `vector.batchSeconds` (10 s). While a store is unreachable, each node buffers up to `vector.bufferBytes` (512 MiB) on disk and sends it later. It retries at least every 10 s, so it is sending again within 10 s of the store's return. Vector's default lets a node wait up to an hour, logging nothing (agent rc.10).
+
+Each store has a 512Mi memory request and a 2Gi limit. A store back from an outage gets every node's backlog at once; at 1Gi, production's general store was OOM-killed that way (2026-12-26, before rc.5).
 
 The API audit log exists only if the cluster writes one. That is SOC 2 G-10 part 1: the RKE2 audit policy, rolled out on its own. Until then the audit file source finds nothing, and `{log_source="k8s-audit"}` stays empty.
 
@@ -181,3 +183,16 @@ General pod logs from those systems stay where they are. Nothing is set up until
   - `/insert/...`, `/metrics` and `/internal/...` returned 404;
   - the search page itself calls only `/select/...` (checked in its JavaScript).
 - **Not yet run on real nodes:** the Vector DaemonSet with host paths and the ClusterRole. It needs cluster-wide rights, so it is first tested on dev during the rollout ([rollout.md](rollout.md), step 1.2).
+
+2026-12-26, on the dev workstation (Docker), Vector 0.64.0 and VictoriaLogs 1.56.0:
+- **Retry wait.** With the store down for 3 minutes, Vector resumed 101 s after it came back with default settings, and after 10 s with `retry_max_duration_secs: 10`. The disk buffer kept every line in both runs.
+- **Backlog burst.** 7 Vector instances, configured like the agent, built a backlog of 600,000 lines each (2.5 GiB of disk buffer, 2 % of lines 4 KB long). Then the store started with the chart's flags and a memory limit:
+
+  | Store memory limit | Result |
+  |---|---|
+  | 1Gi (rc.4 and earlier) | OOM-killed after storing 3.25 million lines, as on production |
+  | 2Gi (rc.5) | all 4.2 million lines stored in 27 s, peak 1.3 GiB |
+  | 1Gi with `-maxConcurrentInserts=4` | all stored in 30 s, but memory reached the limit: too close to rely on |
+
+  So memory grows with the data taken in, not with parallel requests, and rc.5 raises the limit instead of adding the flag.
+

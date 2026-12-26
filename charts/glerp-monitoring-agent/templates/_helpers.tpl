@@ -327,6 +327,11 @@ buffer:
   type: disk
   max_size: {{ int64 .Values.vector.bufferBytes }}
   when_full: block
+# After 5 failed requests Vector stops sending and retries after waits that double, by default
+# up to an hour each, logging nothing meanwhile. On production (2026-12-26) one node sent nothing
+# for 68 minutes after the store was back. Capped at 10 s, sending resumes within 10 s.
+distribution:
+  retry_max_duration_secs: 10
 {{- end }}
 
 {{/* ExternalSecret key for a path under eso.path: <mount>/data/<path>/<name> */}}

@@ -8,8 +8,8 @@ description: >
   alert delivery (email, Telegram for outages, the daily email, healthchecks.io), and Vector
   for the cluster's logs.
 type: application
-version: 1.0.0-rc.9
-appVersion: "1.0.0-rc.9"
+version: 1.0.0-rc.10
+appVersion: "1.0.0-rc.10"
 annotations:
   artifacthub.io/prerelease: "true"
   artifacthub.io/changes: |
