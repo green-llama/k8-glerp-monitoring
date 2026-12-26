@@ -602,6 +602,7 @@ Done 2026-12-26: dev at 03:53 UTC (revision 53), production by 03:59 (revision 3
 - Dev's new blackbox-exporter was throttled in 1.04 % of CPU periods over its first 3 minutes, against 7.8 % at 100m.
 - Dev's Karma, fetched inside the cluster (Service port 80), serves the four default filters with `alertname!=AlertingWorks`. Production doesn't override `karma.defaultFilters`.
 - The orphaned route's errors stopped: about 100 a minute until 03:53, none from 03:54, while the other routes' errors went on.
+- Production has no orphaned routes: the owner searched its Traefik logs for `kubernetes service not found` over an hour and found none. The same search on dev found both of dev's.
 - Also on dev, a `logger` test line from dev-pec-cn01 reached the audit store at 03:44:50: sign-in logs still arrive after agent rc.10.
 
 ## 3. After a day of normal email on each cluster
