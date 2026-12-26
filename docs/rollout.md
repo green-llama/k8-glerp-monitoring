@@ -470,11 +470,13 @@ kubectl -n traefik-system get secret "$t" --request-timeout=10s -o jsonpath='{.d
 
 It lists `*.greenllama.tech` (or the three names) and an end date weeks away.
 
+Done 2026-12-26, with Telegram turned on in a second upgrade (same version): both receiver ExternalSecrets `SecretSynced`, the agent's three receivers loaded, Vector on all 7 nodes with no restarts, and the certificate covers `*.greenllama.tech` until 2027-02-22. `alerts.nodeFilesystemWarningPct` wasn't saved in the agent, so 80 applies there (see 2.3).
+
 ### 2.3 Upgrade glerp-monitoring to 3.0.0-rc.4
 
 As in step 1.3, from 2.6.1. In Edit YAML:
-1. Remove what moved to the agent in 2.2: `alertmanager`, `emailDigest`, `directpv` (with its `podSelectorValue`), `alerts.nodeFilesystemWarningPct` and `alerts.nodeFilesystemCriticalPct`.
-2. Remove `maintenanceAdmin.grafanaToken` and `maintenanceAdmin.auth.password`.
+1. Remove what moved to the agent in 2.2: `alertmanager`, `emailDigest`, `directpv` (with its `podSelectorValue`), `alerts.nodeFilesystemWarningPct` and `alerts.nodeFilesystemCriticalPct`. Before deleting `alerts.nodeFilesystemWarningPct`, note its value: if it isn't 80, set it in the agent afterwards (upgrade, same version).
+2. Remove `maintenanceAdmin.grafanaToken` and `maintenanceAdmin.auth.password`. Delete only those two lines: `maintenanceAdmin.auth` keeps `mode`, `header` and `username`, or Rancher saves them as `null`.
 3. Keep the rest as it is:
    - `cluster.name`, `tlsSecretName`, `externalDnsTarget`;
    - `reportHostname`, `reportPort`, `scanTargets`, `zapScan`, `kubeBench`, `trivy-operator`, `prometheus-pushgateway`, `ghcrRegistryAuth`;
