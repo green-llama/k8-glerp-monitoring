@@ -597,6 +597,13 @@ Back-out: upgrade back to 3.0.0-rc.5, values unchanged.
 
 Also on dev, owner-approved the same day: delete the IngressRoute `glerp-sec-audit-report-server` in traefik-system. It was left behind by the decommissioned glerp-sec-audit chart. Its Service no longer exists, so Traefik ignored the route but logged an error about it 6,400 times an hour.
 
+Done 2026-12-26: dev at 03:53 UTC (revision 53), production by 03:59 (revision 32).
+- On both: chart 3.0.0-rc.6 with the same values as rc.5 and no `null`; the limit prints 500m; the probes answer (dev 3, production 9).
+- Dev's new blackbox-exporter was throttled in 1.04 % of CPU periods over its first 3 minutes, against 7.8 % at 100m.
+- Dev's Karma, fetched inside the cluster (Service port 80), serves the four default filters with `alertname!=AlertingWorks`. Production doesn't override `karma.defaultFilters`.
+- The orphaned route's errors stopped: about 100 a minute until 03:53, none from 03:54, while the other routes' errors went on.
+- Also on dev, a `logger` test line from dev-pec-cn01 reached the audit store at 03:44:50: sign-in logs still arrive after agent rc.10.
+
 ## 3. After a day of normal email on each cluster
 
 On each cluster:
