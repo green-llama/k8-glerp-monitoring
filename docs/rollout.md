@@ -768,6 +768,8 @@ Dev, 2026-12-26: 9 emails and 2 Telegram messages in three days, none failed; no
 
 Dev done 2026-12-26, 18:22 UTC (agent revision 13): the saved values lost only the two import lines, the PushSecrets are gone, both hand-made Secrets and the 2.x Grafana service account are deleted. Afterwards the receiver ExternalSecrets still synced and Alertmanager listed only the agent's three receivers. Its configuration didn't change (last reload the day before, successful), the operator logged no errors, and in the next half hour 102 alerts arrived from Prometheus with no errors and no failed sends.
 
+Production done 2026-12-26, about 19:05 UTC (agent revision 5), with the same results as dev. Its checks passed at 18:56 UTC: no failed sends, 2 emails in 24 hours, nothing referring to the hand-made Secrets, the receivers synced, and the PushSecrets set to deletion `None`. It ran after 18 hours rather than a full day: delivery through the new path had already worked, and nothing used the old Secrets.
+
 On each cluster:
 1. In the agent's values, set `alertmanager.importExisting.smtp.enabled: false` and `alertmanager.importExisting.telegram.enabled: false`. The receiver Secrets keep coming from Vault. False is the default, so `saved glerp-monitoring-agent` then shows no `importExisting` lines, and `kubectl -n cattle-monitoring-system get pushsecret --request-timeout=10s` prints `No resources found`.
 2. Delete the hand-made Secrets:
