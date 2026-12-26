@@ -315,7 +315,8 @@ Optional, each off by default:
   days and audit, SSH and sudo for a year, filled by the agent's Vector. Log alerts (failed SSH logins,
   root SSH, Secret and RBAC changes by people) go to the cluster's Alertmanager, and stay open an hour
   after their last match (`victoriaLogs.alerts.keepFiringFor`). The log search page
-  (`victoriaLogs.ui.hosts`) is VictoriaLogs' own UI behind the Google sign-in.
+  (`victoriaLogs.ui.hosts`) is VictoriaLogs' own UI behind the Google sign-in. A NetworkPolicy per
+  store admits only this namespace (Vector, the log alerts) and Traefik (`victoriaLogs.networkPolicy`).
   [docs/logging.md](docs/logging.md)
 - **Log intake** (`ingest.*`): log writes only, for systems with no log store of their own.
 - **iDRAC hardware alerts** (`snmpExporter.*`, production): [docs/idrac-snmp.md](docs/idrac-snmp.md)

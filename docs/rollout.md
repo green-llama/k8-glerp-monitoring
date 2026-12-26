@@ -605,6 +605,32 @@ Done 2026-12-26: dev at 03:53 UTC (revision 53), production by 03:59 (revision 3
 - Production has no orphaned routes: the owner searched its Traefik logs for `kubernetes service not found` over an hour and found none. The same search on dev found both of dev's.
 - Also on dev, a `logger` test line from dev-pec-cn01 reached the audit store at 03:44:50: sign-in logs still arrive after agent rc.10.
 
+### 2.7 Upgrade dev, then production, to glerp-monitoring rc.7 (the log stores' NetworkPolicy)
+
+Approved by the owner on 2026-12-26. VictoriaLogs has no sign-in of its own, and until rc.7 any pod in any namespace could search or write to the stores, client sites included: their NetworkPolicies limit only incoming traffic. rc.7 adds a NetworkPolicy per store that admits only this namespace (the agent's Vector, the log alerts) and Traefik (the search pages, the intake). Rendered with production's values, rc.7 differs from rc.6 by those two NetworkPolicies only, so nothing restarts.
+
+On each cluster, dev first:
+1. Rancher: Apps, Installed Apps, `glerp-monitoring`, Upgrade, version `3.0.0-rc.7`.
+   - Dev: also add `victoriaLogs.networkPolicy.extraNamespaces: [glerp-alerting-dev]`, the Alert Management test namespace, so that its read-only queries keep working. Take it out when that namespace is torn down.
+   - Production: values unchanged.
+2. `saved glerp-monitoring`: chart 3.0.0-rc.7, the same values as before (plus the dev line above), no `null`.
+
+Checks:
+- Both policies exist (also listed: `glerp-monitoring-maintenance-admin`): `kubectl -n glerp-monitoring get networkpolicy --request-timeout=10s`.
+- Vector still delivers: in the log search page, `_time:5m * | stats by (host) count()` lists all 7 nodes.
+- The log alerts still query their store (prints 0): `kubectl -n glerp-monitoring logs deploy/glerp-monitoring-vmalert-logs --since=10m --request-timeout=10s | grep -c -i -E 'error|fail'`.
+- A site's pod is refused, which is the point of the change. Use Green Llama's own site, not a client's: `glfam` on dev, `greenllama` on production. It prints a timeout error; before rc.7 it printed nothing:
+
+  ```bash
+  NS=glfam   # production: NS=greenllama
+  D=$(kubectl -n $NS get deploy -o name --request-timeout=10s | grep -- '-gunicorn$')
+  kubectl -n $NS exec "$D" --request-timeout=30s -- python3 -c "import urllib.request; urllib.request.urlopen('http://glerp-monitoring-vlogs.glerp-monitoring.svc:9428/health', timeout=5)"
+  ```
+
+After rc.7, the Kubernetes API proxy query in steps 1.7 and 2.5 no longer reaches the stores. Use port-forward instead ([logging.md](logging.md#the-log-search-page)).
+
+Back-out: upgrade back to 3.0.0-rc.6, values unchanged, or set `victoriaLogs.networkPolicy.enabled: false`.
+
 ## 3. After a day of normal email on each cluster
 
 On each cluster:

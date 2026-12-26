@@ -153,5 +153,9 @@ Monitoring values: grafana.grafana.ini.auth.basic.enabled: true).
 
 Logs arrive once glerp-monitoring-agent's Vector sends to
   http://{{ .Release.Name }}-<store>.{{ .Values.namespace }}.svc:9428
+{{- if .Values.victoriaLogs.networkPolicy.enabled }}
+from this namespace: the stores' NetworkPolicy admits only this namespace and Traefik, plus
+victoriaLogs.networkPolicy.extraNamespaces. Search with the log search page or kubectl port-forward.
+{{- end }}
 {{- end }}
 {{- end }}

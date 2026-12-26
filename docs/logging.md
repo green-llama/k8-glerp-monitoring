@@ -29,7 +29,7 @@ VictoriaLogs has one retention period per instance, which is why there are two s
 
 Vector also removes terminal colour codes from pod log lines (Traefik writes them), so a search for `ERR` finds Traefik's errors.
 
-Both stores use the encrypted StorageClass (`victoriaLogs.storageClass`, default `longhorn-crypto-mariadb-rwo`), because logs can contain client content. In particular, when Traefik's access log is on (it is on dev), Traefik writes a line for every request to every site, customer sites included: the time, the source address, the method, the path with its query, the status, the size and the route.
+Both stores use the encrypted StorageClass (`victoriaLogs.storageClass`, default `longhorn-crypto-mariadb-rwo`), because logs can contain client content. In particular, when Traefik's access log is on (it is on dev and production), Traefik writes a line for every request to every site, customer sites included: the time, the source address, the method, the path with its query, the status, the size and the route.
 
 ## Sizing
 
@@ -139,7 +139,15 @@ The route passes on only three things:
 
 Each host's `https://<host>/_oauth` must be registered with the Google OAuth client, as for Karma ([rollout.md](rollout.md#google-sign-in-callbacks-one-time-both-clusters)). Writes (`/insert/`), `/metrics` and `/internal/` are not reachable this way. Anyone who can pass the Google sign-in can search, the same people as for Karma and Maintenance Admin.
 
-Inside the cluster the stores have no sign-in of their own, and no NetworkPolicy limits which pods can reach them on port 9428: any pod, in any namespace, can search or write. Cluster administrators can also query them through the Kubernetes API.
+VictoriaLogs has no sign-in of its own, so inside the cluster a NetworkPolicy per store (`victoriaLogs.networkPolicy`, since 3.0.0-rc.7) admits only pods in this namespace (the agent's Vector, the log alerts) and Traefik (the search pages, the intake), on port 9428. Every other pod is refused, client sites included. `victoriaLogs.networkPolicy.extraNamespaces` adds namespaces by name. Queries through the Kubernetes API's service proxy are refused too, so for a query outside the search page use port-forward:
+
+```bash
+kubectl -n glerp-monitoring port-forward svc/glerp-monitoring-vlogs 9428:9428 >/dev/null &
+curl -s http://127.0.0.1:9428/select/logsql/query --data-urlencode 'query=_time:10m * | stats by (host) count()'
+kill %1
+```
+
+Tested on dev on 2026-12-26, with a copy of a store and the same policy in a test namespace: a pod outside `from` timed out, and the same pod got through once it matched. The store's readiness probe and port-forward kept working, and the API's service proxy timed out.
 
 Examples (LogsQL; pick the time range at the top of the page):
 - `* | stats by (log_source, namespace) count()`: what is arriving

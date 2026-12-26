@@ -217,6 +217,22 @@ victoriaLogs:
   resources:
     requests: {cpu: 50m, memory: 512Mi}
     limits: {memory: 2Gi}
+  # Who may reach the stores (port 9428). VictoriaLogs has no sign-in of its own, so without this
+  # any pod in any namespace could search or write, client sites included (their NetworkPolicies
+  # limit only incoming traffic). Defaults: this namespace (the agent's Vector, the log alerts) and
+  # Traefik (the search pages, the intake). If Traefik runs with hostNetwork, use an ipBlock with
+  # the node addresses instead. Queries through the Kubernetes API's service proxy stop working;
+  # use the search page or kubectl port-forward.
+  networkPolicy:
+    enabled: true
+    from:
+      - podSelector: {}      # this namespace
+      - namespaceSelector:
+          matchLabels:
+            kubernetes.io/metadata.name: traefik-system
+    # More namespaces, by name, added to `from` (setting this keeps the defaults), e.g. a test
+    # namespace on dev.
+    extraNamespaces: []
   # Log search page: VictoriaLogs' own search UI, one hostname per store, behind the sign-in.
   ui:
     hosts: {}                # e.g. {vlogs: logs.greenllama.tech, vlogs-audit: logs-audit.greenllama.tech}

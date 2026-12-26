@@ -3,9 +3,14 @@
 Central log stores (VictoriaLogs). One StatefulSet per entry in victoriaLogs.stores, because
 retention is per instance: e.g. "vlogs" (90d, pod and system logs) and "vlogs-audit"
 (1y, Kubernetes API audit, SSH/sudo, Harvester audit). Logs can contain client content,
-so the default StorageClass is an encrypted one (policy: longhorn-crypto-*).
+so the default StorageClass is an encrypted one (policy: longhorn-crypto-*). A NetworkPolicy
+per store admits only victoriaLogs.networkPolicy.from (VictoriaLogs has no sign-in of its own).
 Setup: docs/logging.md
 */ -}}
+{{- $np := .Values.victoriaLogs.networkPolicy }}
+{{- if and $np.enabled (empty $np.from) (empty $np.extraNamespaces) }}
+{{- fail "victoriaLogs.networkPolicy: from and extraNamespaces are both empty, which would admit every pod. To remove the policy, set victoriaLogs.networkPolicy.enabled: false." }}
+{{- end }}
 {{- range $store := .Values.victoriaLogs.stores }}
 {{- $name := printf "%s-%s" $.Release.Name $store.name }}
 ---
@@ -84,5 +89,33 @@ spec:
     app.kubernetes.io/instance: {{ $name }}
   ports:
     - {name: http, port: 9428, targetPort: http}
+{{- if $np.enabled }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $name }}
+  namespace: {{ $.Values.namespace }}
+  labels:
+    {{- include "glerp-monitoring.labels" $ | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: victorialogs
+      app.kubernetes.io/instance: {{ $name }}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        {{- with $np.from }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+        {{- range $np.extraNamespaces }}
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ . | quote }}
+        {{- end }}
+      ports:
+        - {protocol: TCP, port: 9428}
+{{- end }}
 {{- end }}
 {{- end }}
