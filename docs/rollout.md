@@ -438,6 +438,11 @@ Checks:
 
 Back-out: upgrade each back to its previous version (agent rc.9, glerp-monitoring rc.4), values unchanged.
 
+Done 2026-12-26 (glerp-monitoring at 03:07 UTC, then the agent at 03:08; the reverse order did no harm):
+- 7 Vector pods new, Ready, no restarts; their config has the cap.
+- Both stores restarted with 512Mi and 2Gi, and no restarts since. They moved nodes: the general store is now on wn02, the audit store on wn01.
+- At 03:10:34 every node's newest line was under 25 s old, and no Vector pod had logged an unhealthy or probation message.
+
 ## 2. Production
 
 The same as dev, with production's names. Production goes from 2.6.1 straight to 3.0.0, so it also takes 2.7.0's changes ([upgrade-2.7.0.md](upgrade-2.7.0.md)):
@@ -565,6 +570,13 @@ One problem was found: the general store was OOM-killed 4 times at its 1Gi limit
 ### 2.5 Upgrade production to agent rc.10 and glerp-monitoring rc.5
 
 As step 1.7, on the production cluster, once dev has passed 1.7's checks. Agent first, then glerp-monitoring; values unchanged. The same checks apply.
+
+Done 2026-12-26, a minute after dev, at 03:07 to 03:09 UTC:
+- 7 Vector pods new, Ready, no restarts, with the cap.
+- Both stores restarted with 2Gi, no restarts since; both now run on wn01.
+- At 03:38:52 all 7 nodes had lines from the last 5 minutes: the workers within about 10 s, the quiet control-plane nodes within 2 minutes.
+- No Vector pod had logged an unhealthy or probation message.
+- `saved`: agent revision 4 (1.0.0-rc.10) and glerp-monitoring revision 30 (3.0.0-rc.5), the same values as before, no `null`.
 
 ## 3. After a day of normal email on each cluster
 
