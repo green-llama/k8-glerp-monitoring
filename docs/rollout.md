@@ -211,7 +211,7 @@ On rc.8 every check passed. Two refinements followed (owner-approved 2026-12-25)
 - Agent rc.9: Vector drops `pushprox-proxy` and the info lines of four chatty containers (`vector.warningsOnlyContainers`), and removes terminal colour codes. Measured on dev, four containers made 95 % of the general store, mostly repeated lines ([logging.md](logging.md#measured-in-the-store-dev-2026-12-25)).
 - glerp-monitoring rc.4: the log alerts stay open an hour after their last match (`victoriaLogs.alerts.keepFiringFor`). The SSH test alert had been in Karma for only 5 minutes.
 
-Steps 1.2 to 1.5 left `directpv.enabled` unset in the agent. It is false by default there; in 2.x it was true. So DirectPV hasn't been scraped on dev since the move to 3.0 (2026-12-25, about 17:15 UTC), and DirectPVDriveSpaceWarning couldn't fire. This was found on 2026-12-26, while checking production's values. Step 1.6 turns it back on, and 1.2 and 2.2 now set it.
+Steps 1.2 to 1.5 left `directpv.enabled` unset in the agent. It is false by default there; in 2.x it was true. So dev didn't scrape DirectPV from the move to 3.0 (2026-12-25, about 17:15 UTC) until step 1.6 (2026-12-26, about 00:26 UTC), and DirectPVDriveSpaceWarning couldn't fire. This was found while checking production's values. Steps 1.2 and 2.2 now set it.
 
 ### 1.1 Grafana basic sign-in (Rancher Monitoring)
 
@@ -411,6 +411,8 @@ Checks:
 
 Back-out: set `directpv.enabled` back to `false` (upgrade, same version).
 
+Done 2026-12-26, about 00:26 UTC: 12 series again, 4 of 4 targets up (wn01 to wn04), the fullest volume 0.45 % used, no alert. Vector didn't restart.
+
 ## 2. Production
 
 The same as dev, with production's names. Production goes from 2.6.1 straight to 3.0.0, so it also takes 2.7.0's changes ([upgrade-2.7.0.md](upgrade-2.7.0.md)):
@@ -455,6 +457,8 @@ vector:
 `saved glerp-monitoring-agent` shows each value above, with `authUsername` hidden, and no `null`. `emailDigest.enabled` and the two thresholds show only where they differ from the agent's defaults (true, 80 and 90), because Rancher saves only what differs.
 
 Then the checks of step 1.2, and the DirectPV PodMonitor exists: `kubectl -n glerp-monitoring get podmonitor glerp-monitoring-agent-directpv --request-timeout=10s`.
+
+Production has Telegram on, so the receivers include the agent's `messaging-critical`, and the ExternalSecrets include `glerp-alerting-telegram` next to `glerp-alerting-smtp`. If they're missing, `alertmanager.telegram.enabled` isn't true in the agent's values: upgrade the agent (same version) and set it, with `chatId`. Do 2.3 only after this, because 2.3 removes 2.6.1's configuration, which is what pages Telegram until then.
 
 Before step 2.3, check that the certificate of production's `tlsSecretName` covers the three new names. Karma's and the log search page's routes use it, as the report server's does today:
 
