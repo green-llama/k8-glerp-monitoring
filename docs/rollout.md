@@ -639,6 +639,8 @@ After rc.7, the Kubernetes API proxy query in steps 1.7 and 2.5 no longer reache
 
 Back-out: upgrade back to 3.0.0-rc.6, values unchanged, or set `victoriaLogs.networkPolicy.enabled: false`.
 
+Production took this step inside 2.8, going straight from rc.6 to rc.8 on 2026-12-26; its results are under 2.8.
+
 Dev done 2026-12-26, about 12:32 UTC (revision 54):
 - Chart 3.0.0-rc.7. The only change in the saved values is the `extraNamespaces` line, and the two policies are listed with Maintenance Admin's.
 - glfam's pod timed out, as intended.
@@ -735,6 +737,14 @@ Production results, 2026-12-26 about 17:58 UTC, all as expected: one Alertmanage
 
 Production may go straight from rc.6 to rc.8, which includes rc.7's store policies. What rc.7 was to prove first is already shown there: Maintenance Admin has run behind the same kind of Traefik-only policy since rc.4, and opened through Traefik on 2026-12-26. After a direct upgrade, run 2.7's checks too.
 
+Production done 2026-12-26, about 18:03 UTC (revision 33, straight from rc.6, so 2.7 too):
+- Chart 3.0.0-rc.8 with the same 30 values. The five policies are listed, and Alertmanager's.
+- greenllama's pod times out on all four: the log store, Alertmanager, Karma and the Pushgateway.
+- In the 10 minutes before the check, Prometheus delivered 21 alerts to Alertmanager with no errors. The three log-alert rules are healthy.
+- All 7 nodes current in the log search page, and a `sudo` on prd-pec-cn01 reached the audit store at 18:38:58 UTC. Karma opens with no error banner.
+- ZAP results are current: greenllama and beltonparks were scanned on 2026-12-20, at about 02:03 and 02:19 UTC.
+- Karma showed `PrometheusMissingRuleEvaluations`. It isn't from rc.8: Rancher's own `kube-apiserver-burnrate.rules` missed 3,408 runs in three days on production (dev: 1,272). See "Later".
+
 ## 3. After a day of normal email on each cluster
 
 A day of normal email means the agent has been in for at least a day, its routes have delivered email (the install's test alert counts), and no send has failed. The daily digest isn't the test: with nothing open it sends nothing, as on dev on 2026-12-26. Prometheus counts the last 24 hours. The first command prints 0 (failed sends), the second the emails sent:
@@ -782,3 +792,4 @@ Then close the old production upgrade task to 2.7.0 (458isg7rb3): 3.0 replaces i
 - **iDRAC hardware alerts** on production: `snmpExporter`, see [idrac-snmp.md](idrac-snmp.md). The interim block of pod traffic to host and iDRAC addresses (SOC 2 G-28, card pp0cmitg8i) would stop this polling. Either give the exporter pod a narrow exception in that block (UDP 161, iDRAC addresses only), or poll from Harvester's own monitoring.
 - **The Rancher management cluster and Harvester.** The decision is still open ([harvester.md](harvester.md)).
 - **RKE2 API audit logging** (SOC 2 G-10), which fills `{log_source="k8s-audit"}`.
+- **Rancher Monitoring's slow API-server rules.** Rancher's built-in `kube-apiserver-burnrate.rules` (30-second interval) runs longer than its interval on both clusters: on production it missed 3,408 of about 8,640 runs in the three days to 2026-12-26, on dev 1,272. That sets off `PrometheusMissingRuleEvaluations`, and the other rule groups miss a few runs too. Its alerts (`KubeAPIErrorBudgetBurn`) are Rancher built-ins: Karma shows them, but nothing emails them. Options, in `rancher-monitoring` on each cluster: turn off `defaultRules.rules.kubeApiserverBurnrate` and `kubeApiserverSlos`, or give Prometheus more CPU. A Rancher Monitoring change, so its own change task.
