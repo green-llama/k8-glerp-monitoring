@@ -280,13 +280,14 @@ If something is missing, upgrade the agent (same version) and set it, before the
 ```bash
 kubectl -n cattle-monitoring-system get externalsecret,pushsecret,alertmanagerconfig --request-timeout=10s
 kubectl -n glerp-monitoring get ds,pods -l app.kubernetes.io/instance=glerp-monitoring-agent --request-timeout=10s
-kubectl get --raw /api/v1/namespaces/cattle-monitoring-system/services/http:rancher-monitoring-alertmanager:9093/proxy/api/v2/status --request-timeout=20s \
-  | sed 's/\\n/\n/g' | awk '/^receivers:/{r=1;next} /^[a-z_]+:/{r=0} r && /^- name: cattle-monitoring-system\/glerp-monitoring/'
+kubectl -n cattle-monitoring-system port-forward svc/rancher-monitoring-alertmanager 19093:9093 --request-timeout=20s >/dev/null 2>&1 & PF=$!; sleep 3
+curl -s http://127.0.0.1:19093/api/v2/status | sed 's/\\n/\n/g' | awk '/^receivers:/{r=1;next} /^[a-z_]+:/{r=0} r && /^- name: cattle-monitoring-system\/glerp-monitoring/'
+kill $PF
 ```
 
 - The ExternalSecrets show `SecretSynced` and the PushSecrets `Synced`, within a minute. This also proves the Vault policies: the PushSecrets need the write role, the ExternalSecrets the read role.
 - Two AlertmanagerConfigs are listed: 2.x's `glerp-monitoring` and the agent's `glerp-monitoring-agent`.
-- The last command lists the receivers in the configuration Alertmanager has loaded, read through the Kubernetes API. Rancher's Alertmanager image (`rancher/appco-alertmanager`) has no `amtool`. The API shows secret values as `<secret>`. The list includes the agent's `cattle-monitoring-system/glerp-monitoring-agent/email-alerts`, `email-digest` and `messaging-critical` (with Telegram on), next to 2.x's. The operator leaves out an AlertmanagerConfig whose Secrets are missing, so this is the proof that the agent's delivery works.
+- The last three lines list the receivers in the configuration Alertmanager has loaded, read through a short port-forward. Since glerp-monitoring rc.8 the Kubernetes API's proxy can't reach Alertmanager. Rancher's Alertmanager image (`rancher/appco-alertmanager`) has no `amtool`. The API shows secret values as `<secret>`. The list includes the agent's `cattle-monitoring-system/glerp-monitoring-agent/email-alerts`, `email-digest` and `messaging-critical` (with Telegram on), next to 2.x's. The operator leaves out an AlertmanagerConfig whose Secrets are missing, so this is the proof that the agent's delivery works.
 - If the agent's receivers are missing: `kubectl -n cattle-monitoring-system get events --field-selector involvedObject.name=glerp-monitoring-agent --request-timeout=10s`. One rejection right at install, `secret "glerp-alerting-smtp" not found`, is normal. The operator reads the AlertmanagerConfig before ESO has made the Secret, and accepts it once the Secret exists (on dev, 30 seconds later).
 - The Vector DaemonSet has a pod Running on every node. If no DaemonSet is listed, `vector.enabled` is still false in the agent's values. Upgrade the agent and set it to true, with the two `sink` URLs, in the existing `vector:` block.
 - Each alert may be emailed twice until step 1.3.
@@ -329,8 +330,9 @@ If something is missing, upgrade again (same version) and set it, before the oth
 ```bash
 kubectl -n cattle-monitoring-system get alertmanagerconfig,externalsecret --request-timeout=10s
 kubectl -n glerp-monitoring get externalsecret,pods,pvc --request-timeout=10s
-kubectl get --raw /api/v1/namespaces/cattle-monitoring-system/services/http:rancher-monitoring-alertmanager:9093/proxy/api/v2/status --request-timeout=20s \
-  | sed 's/\\n/\n/g' | awk '/^receivers:/{r=1;next} /^[a-z_]+:/{r=0} r && /^- name: cattle-monitoring-system\/glerp-monitoring/'
+kubectl -n cattle-monitoring-system port-forward svc/rancher-monitoring-alertmanager 19093:9093 --request-timeout=20s >/dev/null 2>&1 & PF=$!; sleep 3
+curl -s http://127.0.0.1:19093/api/v2/status | sed 's/\\n/\n/g' | awk '/^receivers:/{r=1;next} /^[a-z_]+:/{r=0} r && /^- name: cattle-monitoring-system\/glerp-monitoring/'
+kill $PF
 kubectl -n traefik-system get ingressroute --request-timeout=10s -o custom-columns='NAME:.metadata.name,CLASS:.metadata.annotations.kubernetes\.io/ingress\.class,MATCH:.spec.routes[*].match' | grep -E '^NAME|glerp-monitoring'
 ```
 
@@ -645,6 +647,61 @@ Dev done 2026-12-26, about 12:32 UTC (revision 54):
 - The audit store got no new lines after 03:44 because nobody signed in or used sudo. Its policy matches the general store's, and a query from the test namespace reached it.
 - Nobody has opened the search pages since. Traefik reaches Maintenance Admin through the same kind of policy and has served its pages since 2026-12-25.
 
+### 2.8 Upgrade dev, then production, to glerp-monitoring rc.8 (NetworkPolicies for Karma, Alertmanager and the Pushgateway)
+
+Approved by the owner on 2026-12-26. The owner decided that client sites' outgoing connections stay open (the SOC2 session documents that decision). Services with no sign-in of their own are protected at their end instead. Three were still open to any pod, client sites included (checked from a plain namespace on dev):
+- Rancher Monitoring's Alertmanager. It accepts new silences, so a silence could hide alerts.
+- Karma. It passes silences on to Alertmanager and takes their author from a header any pod could set.
+- The Pushgateway, where the weekly scans push the results the security dashboard shows.
+
+rc.8 adds a NetworkPolicy for each:
+- Karma: Traefik only, port 8080.
+- Alertmanager, in `cattle-monitoring-system`: that namespace (Prometheus) and `glerp-monitoring` (Karma, Maintenance Admin, the log alerts), every port.
+- The Pushgateway: `glerp-monitoring` (the scan jobs) and `cattle-monitoring-system` (Prometheus), port 9091.
+
+Rendered with dev's and production's values, rc.8 differs from rc.7 by those three objects only, so nothing restarts. Rancher Monitoring's Prometheus stays open: it's read-only, and a policy would cut Rancher's links to its pages.
+
+Side effect: Rancher's own Alertmanager pages go through the Kubernetes API's proxy, which the policy refuses, so they no longer open. Karma replaces them. For Alertmanager's API from a shell, use the port-forward in 1.2.
+
+Production goes after rc.7 is live there, because rc.7's stores prove first that probes and Traefik work under a NetworkPolicy on production's network. Before production, read-only checks confirm three things: the Alertmanager selector matches one pod, Prometheus isn't on the host network, and only kube-bench and ZAP push to the Pushgateway. Those checks are sent separately, after dev passes.
+
+On each cluster, dev first:
+1. Rancher: Apps, Installed Apps, `glerp-monitoring`, Upgrade, version `3.0.0-rc.8`, values unchanged.
+2. `saved glerp-monitoring`: chart 3.0.0-rc.8, the same values as before, no `null`.
+
+Checks:
+- The policies. `glerp-monitoring` lists five: `glerp-monitoring-karma`, `ingress-allow-customselector-prometheus-pushgateway` and rc.7's three. `cattle-monitoring-system` lists `glerp-monitoring-alertmanager`:
+
+  ```bash
+  kubectl -n glerp-monitoring get networkpolicy --request-timeout=10s
+  kubectl -n cattle-monitoring-system get networkpolicy --request-timeout=10s
+  ```
+
+- Karma opens after the Google sign-in and lists the alerts: one Alertmanager, connected, no red banner. That proves both Traefik to Karma and Karma to Alertmanager.
+- Prometheus still delivers to Alertmanager. At least 10 minutes after the upgrade, the first command prints 0 (errors) and the second a number above 0 (alerts received):
+
+  ```bash
+  P=/api/v1/namespaces/cattle-monitoring-system/services/http:rancher-monitoring-prometheus:9090/proxy/api/v1/query
+  kubectl get --raw "$P?query=sum(increase(prometheus_notifications_errors_total%5B10m%5D))" --request-timeout=10s | grep -o '"value":\[[^]]*\]'
+  kubectl get --raw "$P?query=sum(increase(alertmanager_alerts_received_total%5B10m%5D))" --request-timeout=10s | grep -o '"value":\[[^]]*\]'
+  ```
+
+- A site's pod is refused by all three. Use Green Llama's own site: `glfam` on dev, `greenllama` on production. Each line prints `urllib.error.URLError: <urlopen error timed out>`:
+
+  ```bash
+  NS=glfam   # production: NS=greenllama
+  D=$(kubectl -n $NS get deploy -o name --request-timeout=10s | grep -- '-gunicorn$')
+  for u in http://rancher-monitoring-alertmanager.cattle-monitoring-system.svc:9093/-/ready http://glerp-monitoring-karma.glerp-monitoring.svc/health http://glerp-monitoring-prometheus-pushgateway.glerp-monitoring.svc:9091/-/ready; do
+    kubectl -n $NS exec "$D" --request-timeout=30s -- python3 -c "import sys,urllib.request; urllib.request.urlopen(sys.argv[1], timeout=5)" "$u" 2>&1 | tail -1
+  done
+  ```
+
+- After the next weekly scans (Sundays, 02:00 and 03:00 UTC), the Pushgateway holds that day's results. In Prometheus, `push_time_seconds{job=~"kube-bench|zap"}` shows the new push times.
+
+Back-out:
+- If alerts stop reaching Alertmanager, delete its policy at once: `kubectl -n cattle-monitoring-system delete networkpolicy glerp-monitoring-alertmanager --request-timeout=10s`. Then upgrade back to 3.0.0-rc.7, values unchanged; otherwise the next upgrade recreates the policy.
+- Or turn one policy off: `karma.networkPolicy.enabled: false`, `alertmanagerNetworkPolicy.enabled: false`, or `prometheus-pushgateway.networkPolicy: null`.
+
 ## 3. After a day of normal email on each cluster
 
 On each cluster:
@@ -656,7 +713,8 @@ On each cluster:
    ```
 
 3. In Grafana (Administration, Service accounts), delete the old service account that Maintenance Admin used in 2.x. The new one is `glerp-maintenance-admin`.
-4. Comment on huns8akihk.
+4. Check that delivery doesn't depend on what was removed. The receiver ExternalSecrets still show `SecretSynced` (`kubectl -n cattle-monitoring-system get externalsecret --request-timeout=10s`). The port-forward check in 1.2 still lists only the agent's receivers.
+5. Comment on huns8akihk.
 
 Then close the old production upgrade task to 2.7.0 (458isg7rb3): 3.0 replaces it.
 
@@ -667,6 +725,6 @@ Then close the old production upgrade task to 2.7.0 (458isg7rb3): 3.0 replaces i
   2. Put its ping URL in that cluster's Vault, at a hidden prompt and without a newline (Vault would keep one):
      `read -rs -p 'URL: ' V; echo; printf %s "$V" | vault kv put secret/glerp-monitoring/healthchecks url=-; unset V`
   3. Set `healthchecks.enabled: true` in the agent.
-- **iDRAC hardware alerts** on production: `snmpExporter`, see [idrac-snmp.md](idrac-snmp.md).
+- **iDRAC hardware alerts** on production: `snmpExporter`, see [idrac-snmp.md](idrac-snmp.md). The interim block of pod traffic to host and iDRAC addresses (SOC 2 G-28, card pp0cmitg8i) would stop this polling. Either give the exporter pod a narrow exception in that block (UDP 161, iDRAC addresses only), or poll from Harvester's own monitoring.
 - **The Rancher management cluster and Harvester.** The decision is still open ([harvester.md](harvester.md)).
 - **RKE2 API audit logging** (SOC 2 G-10), which fills `{log_source="k8s-audit"}`.

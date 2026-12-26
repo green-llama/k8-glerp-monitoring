@@ -41,6 +41,8 @@ glerpIssue:
 
 Karma sits behind the same Google sign-in as Maintenance Admin (`google-mfa`). That middleware passes the signed-in email in `X-Forwarded-User`, checked on production on 2026-12-24. Karma takes it as the author of each silence, so silences carry the person's email rather than a typed name.
 
+No other pod can set that header or reach Karma's silence pass-through: a NetworkPolicy lets only Traefik reach Karma (`karma.networkPolicy`, since 3.0.0-rc.8). Alertmanager has one too (`alertmanagerNetworkPolicy`): only Rancher Monitoring's namespace (Prometheus) and glerp-monitoring (Karma, Maintenance Admin, the log alerts) may reach it. Rancher's own Alertmanager pages go through the Kubernetes API's proxy, which that policy refuses, so they no longer open. Use Karma, or kubectl port-forward for Alertmanager's API ([rollout.md](rollout.md)).
+
 `google-mfa` sends each host back to its own `https://<host>/_oauth`, so a new or changed `karma.host` needs that callback added to the Google OAuth client first ([rollout.md](rollout.md#google-sign-in-callbacks-one-time-both-clusters)).
 
 Silences that Maintenance Admin makes for maintenance windows are signed with the email of the person who scheduled the window, and carry a `cluster` matcher.

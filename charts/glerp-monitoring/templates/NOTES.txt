@@ -159,3 +159,9 @@ victoriaLogs.networkPolicy.extraNamespaces. Search with the log search page or k
 {{- end }}
 {{- end }}
 {{- end }}
+{{- if .Values.alertmanagerNetworkPolicy.enabled }}
+
+This cluster's Alertmanager admits only the {{ .Values.prometheusNamespace }} and {{ .Values.namespace }}
+namespaces (alertmanagerNetworkPolicy), so Rancher's own Alertmanager pages no longer open.
+Use Karma, or kubectl port-forward to read its API.
+{{- end }}

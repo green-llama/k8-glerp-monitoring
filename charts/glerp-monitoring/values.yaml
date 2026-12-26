@@ -192,6 +192,32 @@ karma:
   resources:
     requests: {cpu: 10m, memory: 32Mi}
     limits: {memory: 128Mi}
+  # Who may reach Karma: Traefik only, with the sign-in in front. Karma has no sign-in of its
+  # own, takes a silence's author from authHeader (which any other pod could set), and passes
+  # silences on to Alertmanager. If Traefik runs with hostNetwork, use an ipBlock with the node
+  # addresses instead.
+  networkPolicy:
+    enabled: true
+    from:
+      - namespaceSelector:
+          matchLabels:
+            kubernetes.io/metadata.name: traefik-system
+
+# ── Who may reach this cluster's Alertmanager (Rancher Monitoring's) ──────────
+# It has no sign-in of its own. Without this policy any pod could read the alerts or add a
+# silence that hides them, client sites included (their NetworkPolicies limit only incoming
+# traffic). The policy goes in prometheusNamespace. It admits that namespace (Prometheus sends
+# the alerts and scrapes Alertmanager) and this one (Karma, Maintenance Admin's silences, the log
+# alerts). Rancher's own Alertmanager pages reach it through the Kubernetes API's service proxy,
+# which the policy refuses, so use Karma instead. To read Alertmanager's API from a shell, use
+# kubectl port-forward (docs/rollout.md).
+alertmanagerNetworkPolicy:
+  enabled: true
+  # Its pods. prometheus-operator labels them with the Alertmanager resource's name.
+  podSelector:
+    alertmanager: rancher-monitoring-alertmanager
+  # More namespaces, by name, that may reach it, e.g. a test namespace on dev.
+  extraNamespaces: []
 
 # ── Logs: this cluster's VictoriaLogs stores ─────────────────────────────────
 # Vector (glerp-monitoring-agent) sends to http://<release>-<store>.<namespace>.svc:9428.
@@ -691,6 +717,16 @@ prometheus-pushgateway:
   serviceMonitor:
     enabled: true
     namespace: ""
+  # Who may reach it: this namespace (the kube-bench and ZAP jobs push) and Rancher Monitoring's
+  # (Prometheus scrapes it). It has no sign-in of its own, so without this any pod could
+  # overwrite or delete the scan results. Subchart values can't use templates: if
+  # prometheusNamespace isn't cattle-monitoring-system, change it here too.
+  networkPolicy:
+    customSelectors:
+      - podSelector: {}      # this namespace
+      - namespaceSelector:
+          matchLabels:
+            kubernetes.io/metadata.name: cattle-monitoring-system
   # Persist the pushed metrics to disk. kube-bench/ZAP only run weekly, so without
   # persistence a Pushgateway pod restart wipes all pushed metrics and the security
   # dashboard shows 0s until the next Sunday run. --persistence.file (below) writes

@@ -1,0 +1,33 @@
+{{- /*
+Rancher Monitoring's Alertmanager has no sign-in of its own. Without this policy any pod could
+read the alerts, or add a silence that hides them. That includes client sites, whose
+NetworkPolicies limit only incoming traffic. The policy admits two namespaces, on every port:
+Rancher Monitoring's (Prometheus sends the alerts and scrapes Alertmanager's metrics) and this
+chart's (Karma, Maintenance Admin's silences, the log alerts). The Kubernetes API's service
+proxy is refused, so Rancher's own Alertmanager pages stop working; Karma replaces them.
+*/}}
+{{- $amp := .Values.alertmanagerNetworkPolicy }}
+{{- if $amp.enabled }}
+{{- if empty $amp.podSelector }}
+{{- fail "alertmanagerNetworkPolicy.podSelector is empty, which would select every pod in prometheusNamespace. To remove the policy, set alertmanagerNetworkPolicy.enabled: false." }}
+{{- end }}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ .Release.Name }}-alertmanager
+  namespace: {{ .Values.prometheusNamespace }}
+  labels:
+    {{- include "glerp-monitoring.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- toYaml $amp.podSelector | nindent 6 }}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        {{- range concat (list .Values.prometheusNamespace .Values.namespace) ($amp.extraNamespaces | default list) | uniq }}
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ . | quote }}
+        {{- end }}
+{{- end }}

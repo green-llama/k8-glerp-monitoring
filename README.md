@@ -22,7 +22,7 @@ Upgrading from 2.x: [docs/upgrade-3.0.0.md](https://github.com/green-llama/k8-gl
 - **Grafana dashboards** — real-time status grid, 30-day SLA compliance table (CSV export), internet connectivity history, and a customer-facing SLA report.
 - **Site alerts** — after 2 minutes down (critical) or 5 minutes degraded (warning); clears automatically when the site recovers. glerp-monitoring-agent's routes deliver them by email (and Telegram for outages), through the cluster's own Alertmanager. Only GLerp alerts are routed; Kubernetes/Rancher platform alerts are not.
 - **Maintenance windows** — optional browser-based admin tool behind the Google sign-in to schedule windows, exclude them from SLA calculations, mark them on dashboards, and suppress alerts. No password or token to set by hand.
-- **Security scanning** — Trivy Operator continuously scans running container images for fixable Critical/High CVEs (SOC2 CC6.6); kube-bench (CIS) and OWASP ZAP run weekly. See [Security Scanning (Trivy)](#security-scanning-trivy) for the scan scope and how to change it.
+- **Security scanning** — Trivy Operator continuously scans running container images for fixable Critical/High CVEs (SOC2 CC6.6); kube-bench (CIS) and OWASP ZAP run weekly and push their results to the Pushgateway, which admits only this namespace and Prometheus (`prometheus-pushgateway.networkPolicy`). See [Security Scanning (Trivy)](#security-scanning-trivy) for the scan scope and how to change it.
 
 ---
 
@@ -310,7 +310,10 @@ How staff respond to alerts: [docs/alert-response.md](docs/alert-response.md).
 
 Optional, each off by default:
 - **Karma** (`karma.*`): the cluster's alert console, behind the Google sign-in. Acknowledge or defer
-  alerts as silences that record who made them. [docs/karma.md](docs/karma.md)
+  alerts as silences that record who made them. A NetworkPolicy lets only Traefik reach it
+  (`karma.networkPolicy`). This cluster's Alertmanager admits only Rancher Monitoring's namespace and
+  this one (`alertmanagerNetworkPolicy`), so Rancher's own Alertmanager pages no longer open.
+  [docs/karma.md](docs/karma.md)
 - **Log stores** (`victoriaLogs.*`): VictoriaLogs on encrypted volumes, pod and system logs for 90
   days and audit, SSH and sudo for a year, filled by the agent's Vector. Log alerts (failed SSH logins,
   root SSH, Secret and RBAC changes by people) go to the cluster's Alertmanager, and stay open an hour

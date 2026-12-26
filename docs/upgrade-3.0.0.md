@@ -41,6 +41,10 @@ rc.1 sent every cluster's alerts and logs to production through a third chart, g
   Volumes are sized from dev's measured log volume ([logging.md](logging.md), "Sizing").
 - The cluster's own Vector (agent) fills them, in-cluster. Customer application logs are not collected.
 - A NetworkPolicy per store admits only this namespace (Vector, the log alerts) and Traefik (`victoriaLogs.networkPolicy`, since rc.7). VictoriaLogs has no sign-in of its own.
+- Since rc.8, three more services with no sign-in of their own have a NetworkPolicy. Client sites' NetworkPolicies limit only incoming traffic, so without these any pod could reach them.
+  - Karma: Traefik only (`karma.networkPolicy`).
+  - This cluster's Alertmanager (Rancher Monitoring's): only Rancher Monitoring's namespace and this one (`alertmanagerNetworkPolicy`). Rancher's own Alertmanager pages reach it through the Kubernetes API's proxy, which the policy refuses, so they no longer open. Use Karma. For Alertmanager's API from a shell, use kubectl port-forward.
+  - The Pushgateway: this namespace (the scan jobs) and Rancher Monitoring's (Prometheus) (`prometheus-pushgateway.networkPolicy`).
 - Log alerts (failed SSH logins, root SSH login, Secret and RBAC changes by people) go to the cluster's own Alertmanager.
 - **Log search page:** VictoriaLogs' own search UI, one hostname per store, behind the Google sign-in (`victoriaLogs.ui.hosts`).
 - **Log intake** (`ingest.*`, off by default) is for systems with no log store of their own: the Rancher management cluster and Harvester, if that is approved. It accepts log writes only, with a password per sender.
