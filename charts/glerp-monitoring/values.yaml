@@ -186,7 +186,7 @@ karma:
   # AlertingWorks always fires, on purpose: it is the agent's weekly heartbeat email.
   defaultFilters:
     - "alertname!=Watchdog"
-    - "alertname!=HealthchecksPing"
+    - "alertname!=DeadManSwitch"
     - "alertname!=InfoInhibitor"
     - "alertname!=AlertingWorks"
   resources:

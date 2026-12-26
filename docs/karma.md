@@ -50,7 +50,7 @@ Silences that Maintenance Admin makes for maintenance windows are signed with th
 ## Checks after install
 
 - The page asks for the Google sign-in, then lists the alerts with no red banner (top right: one Alertmanager, connected).
-- `HealthchecksPing`, `Watchdog` and `InfoInhibitor` are hidden by default (`karma.defaultFilters`).
+- `DeadManSwitch` ([dead-man-switch.md](dead-man-switch.md)), `Watchdog` and `InfoInhibitor` are hidden by default (`karma.defaultFilters`).
 - A silence made in Karma shows your email as its author, and expiring it in Karma ends it.
 - The **glerp_issue** link on an alert opens a filled-in "new Issue" page on greenllama.tech.
 

@@ -2,7 +2,7 @@
 
 Deploy the site monitoring stack via the **Rancher GUI** — no `kubectl` or `helm` CLI required after initial setup.
 
-Since 3.0, alert rules and alert delivery are in a companion chart, installed beside this one on every cluster: **glerp-monitoring-agent** (storage, backup and node alert rules; email, Telegram for outages, the daily email and healthchecks.io through the cluster's own Alertmanager; Vector). See its [README](../charts/glerp-monitoring-agent/README.md). Each cluster routes its own alerts and keeps its own logs.
+Since 3.0, alert rules and alert delivery are in a companion chart, installed beside this one on every cluster: **glerp-monitoring-agent** (storage, backup and node alert rules; email, Telegram for outages, the daily email and the dead-man ping to Google Cloud Monitoring through the cluster's own Alertmanager; Vector). See its [README](../charts/glerp-monitoring-agent/README.md). Each cluster routes its own alerts and keeps its own logs.
 
 Upgrading from 2.x: [upgrade-3.0.0.md](upgrade-3.0.0.md). Rollout: [rollout.md](rollout.md).
 
@@ -353,5 +353,5 @@ charts/glerp-monitoring/
 
 Karma, the log stores, the log search page, log alerts, the log intake and iDRAC alerts are also in
 this chart (`karma.yaml`, `victorialogs*.yaml`, `vmalert-logs.yaml`, `ingest.yaml`, `snmp-exporter.yaml`).
-Alert delivery (email, Telegram, healthchecks.io) and the storage, backup and node rules are in
+Alert delivery (email, Telegram, the dead-man ping) and the storage, backup and node rules are in
 `charts/glerp-monitoring-agent/`.

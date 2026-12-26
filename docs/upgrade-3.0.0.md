@@ -4,7 +4,7 @@
 
 | Chart | Installed on | Holds |
 |---|---|---|
-| **glerp-monitoring-agent** 1.0.0 | every cluster: dev and production; later the Rancher management cluster (Rancher Apps) and Harvester (rendered, applied with kubectl) | the alert rules the cluster's Prometheus evaluates (storage, node disks, Longhorn, DirectPV, backups and jobs for the daily email, the healthchecks.io ping, Harvester hosts), the recording rules the dashboards read, **the cluster's own alert delivery** (email by severity, Telegram for outages, the daily email, healthchecks.io), and Vector |
+| **glerp-monitoring-agent** 1.0.0 | every cluster: dev and production; later the Rancher management cluster (Rancher Apps) and Harvester (rendered, applied with kubectl) | the alert rules the cluster's Prometheus evaluates (storage, node disks, Longhorn, DirectPV, backups and jobs for the daily email, the dead-man ping, Harvester hosts), the recording rules the dashboards read, **the cluster's own alert delivery** (email by severity, Telegram for outages, the daily email, the dead-man ping), and Vector |
 | **glerp-monitoring** 3.0.0 | dev and production | site probes and SLA, VictoriaMetrics, dashboards, customer storage alerts, security scans, Maintenance Admin, report server, **Karma, the log stores with log alerts and the log search page, iDRAC hardware alerts** |
 
 Release candidates: `glerp-monitoring 3.0.0-rc.4` and `glerp-monitoring-agent 1.0.0-rc.9`. Rancher lists them only with pre-release versions shown (user avatar, Preferences, Helm Charts: Include Prerelease Versions). The step-by-step rollout, with checks and back-outs, is [rollout.md](rollout.md) (Change Management task huns8akihk).
@@ -24,9 +24,9 @@ rc.1 sent every cluster's alerts and logs to production through a third chart, g
   - Telegram for outages (rules labelled `page: telegram`);
   - the daily email and the weekly "alerting works" email.
 
-  With healthchecks.io turned on, a second, small AlertmanagerConfig pings this cluster's own check.
+  With the dead-man switch turned on, a second, small AlertmanagerConfig pings Google Cloud Monitoring for this cluster ([dead-man-switch.md](dead-man-switch.md)).
 - Karma on each cluster reads that cluster's Alertmanager. Dev: `alerts.dev.greenllama.tech:10443`; production: `alerts.greenllama.tech`.
-- If a cluster's alerting stops, its healthchecks.io check goes red and healthchecks.io tells the team. Nothing on another cluster depends on it.
+- If a cluster's alerting stops, its pings to Google stop and Google Cloud Monitoring tells the team. Nothing on another cluster depends on it.
 - Alerts without `alert_type` (Watchdog, Rancher's built-in alerts) aren't emailed, as in 2.x. Karma shows them.
 
 ## Logs in 3.0
@@ -58,7 +58,7 @@ No password, token or URL is set in values. Each cluster uses its own Vault (dev
 | `smtp` | `password` | copied once from the cluster's 2.x Secret (agent `alertmanager.importExisting.smtp`), or `vault kv put` | agent: `glerp-alerting-smtp` |
 | `telegram` | `bot_token` | copied once (`importExisting.telegram`), or `vault kv put` | agent: `glerp-alerting-telegram` |
 | `slack` | `webhook_url` | copied once (`importExisting.slack`), or `vault kv put`; only if Slack is used | agent: `glerp-alerting-slack` |
-| `healthchecks` | `url` | `vault kv put` (the cluster's own check, from healthchecks.io) | agent: `glerp-healthchecks-ping` |
+| `deadman` | `url`, `token` | `vault kv put`, from `deadman/gcp/tokens.py` ([dead-man-switch.md](dead-man-switch.md)) | agent: `glerp-deadman-ping` |
 | `maintenance-admin` | `password` | generated; basic sign-in mode only | glerp-monitoring |
 | `ingest-<sender>` | `password` | generated, when the intake is on | glerp-monitoring |
 | `idrac-snmp-username`, `idrac-snmp-password` | `username`, `password` | generated, when iDRAC alerts are on (production) | glerp-monitoring |
@@ -79,7 +79,7 @@ glerp-monitoring 3.0.0 **stops the upgrade** if any moved or renamed setting is 
 | `alerts.longhornNode*`, `alerts.longhornVolumeDegradedFor`, `alerts.directpvDriveWarningPct`, `alerts.nodeFilesystem*` | agent, same names |
 | `longhorn.*`, `directpv.*` | agent, same names. `directpv.podSelectorKey` and `podSelectorValue` (2.6) are no longer used. `directpv.enabled` is false by default in the agent (true in 2.x): set it to true on clusters with DirectPV (dev, production), or DirectPV stops being scraped. |
 | `emailDigest.*` | agent, same names (`schedule`, `heartbeatDay`, ages, `velero`, `rancherBackup`) |
-| `healthchecks.enabled`, `healthchecks.pingEvery` | agent. `healthchecks.pingUrlSecret` is gone: the URL is in Vault (`healthchecks`, property `url`). |
+| `healthchecks.*` | agent `deadManSwitch.enabled` and `deadManSwitch.pingEvery`. It pings Google Cloud Monitoring, not healthchecks.io; the URL and token are in Vault (`deadman`) ([dead-man-switch.md](dead-man-switch.md)). |
 | `harvester.*` | agent |
 | `vector.*` | agent. `vector.sink.auditUrl` is required. `generalUrl` may be left empty, to send only audit and sign-in logs. New: `excludeContainers`, `batchSeconds`. |
 | `alertmanager.email.*`, `.telegram.*`, `.slack.*` | agent, without `passwordSecret`, `botTokenSecret` and `webhookSecret` (Vault). New: `alertmanager.consoleUrl` (the Karma link in Telegram messages) and `importExisting`. |

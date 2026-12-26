@@ -58,14 +58,16 @@ emailDigest:
   velero: true               # this cluster has Velero
   rancherBackup: false       # true only on the Rancher management cluster
 
-# ── Dead-man switch: healthchecks.io ─────────────────────────────────────────
-# The always-firing HealthchecksPing pings this cluster's own healthchecks.io check every
-# pingEvery. If Prometheus, Alertmanager or the cluster stops, the check goes red and
-# healthchecks.io tells the team by itself. The ping URL: <eso.path>/healthchecks, property url
-# (or the Secret glerp-healthchecks-ping, key url, without ESO).
-healthchecks:
+# ── Dead-man switch (Google Cloud Monitoring) ────────────────────────────────
+# The always-firing DeadManSwitch makes this cluster's Alertmanager ping the glerp-deadman
+# service on Google Cloud Run every pingEvery. When the pings stop for 15 minutes (Prometheus,
+# Alertmanager, the cluster or the site's internet down, or every email failing), Google Cloud
+# Monitoring alerts the team by itself. docs/dead-man-switch.md. The ping URL and token:
+# <eso.path>/deadman, properties url and token (or the Secret glerp-deadman-ping, keys url and
+# token, without ESO).
+deadManSwitch:
   enabled: false
-  pingEvery: 5m              # the check's period; grace about twice that
+  pingEvery: 5m              # Google alerts after 15 minutes without a ping
 
 # Harvester host rules (HarvesterHostDown). Only in the Harvester render.
 harvester:
@@ -83,9 +85,9 @@ glerpIssue:
 #   smtp            password      imported once from today's Secret, or put by hand
 #   telegram        bot_token     imported once from today's Secret, or put by hand
 #   slack           webhook_url   put by hand, if Slack is used
-#   healthchecks    url           put by hand (from healthchecks.io)
+#   deadman         url, token    put by hand (docs/dead-man-switch.md)
 # eso.enabled false (no Vault: the Rancher management cluster, Harvester): make the Secrets
-# glerp-alerting-smtp, -telegram, -slack and glerp-healthchecks-ping by hand (README).
+# glerp-alerting-smtp, -telegram, -slack and glerp-deadman-ping by hand (README).
 eso:
   enabled: true
   readStore: vault-backend
@@ -96,7 +98,7 @@ eso:
 
 # ── This cluster's alert delivery ────────────────────────────────────────────
 # Every GLerp rule sets alert_type and cluster. Email by severity, Telegram for outages only
-# (rules that set page: telegram), the daily email, and the healthchecks.io ping.
+# (rules that set page: telegram), the daily email, and the dead-man ping.
 alertmanager:
   email:
     smarthost: "smtp.example.com:587"

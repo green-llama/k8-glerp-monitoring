@@ -18,7 +18,7 @@ Each cluster's own Alertmanager sends its notifications (glerp-monitoring-agent'
 
 "Our rules" means the rules in glerp-monitoring and glerp-monitoring-agent, which all carry `alert_type` and `cluster` labels: sites, internet, storage, backups, Harvester, server hardware, and alerts from logs.
 
-**If alerting itself stops**, healthchecks.io notices (once it is turned on: `healthchecks.enabled` in the agent). Every cluster has its own check there, which the cluster's own Alertmanager pings every 5 minutes from its always-firing `HealthchecksPing`. When a cluster's pings stop, healthchecks.io notifies the Telegram group and email on its own. That happens when the cluster, its Prometheus or its Alertmanager is down.
+**If alerting itself stops**, Google Cloud Monitoring notices (once it is set up: `deadManSwitch.enabled` in the agent). Every cluster's own Alertmanager pings Google every 5 minutes from its always-firing `DeadManSwitch`. When a cluster's pings stop for 15 minutes, Google emails the team (and pushes to the Google Cloud app) on its own: `[GLerp dead-man] <cluster> has not checked in`. That happens when the cluster, its Prometheus, its Alertmanager or the site's internet is down, or when every email it tried in the last 30 minutes failed. What to do, and how to snooze it for planned work: [dead-man-switch.md](dead-man-switch.md).
 
 When the ISP is down, that cluster's per-site alerts are held back, so only one "internet down" alert goes out.
 

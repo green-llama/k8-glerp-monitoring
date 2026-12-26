@@ -2,7 +2,7 @@
 
 What every GLerp cluster runs for alerting:
 - the alert rules its own Prometheus evaluates, and the recording rules the dashboards read
-- its own alert delivery: email by severity, Telegram for outages, the daily email, the healthchecks.io ping
+- its own alert delivery: email by severity, Telegram for outages, the daily email, the dead-man ping to Google Cloud Monitoring
 - Vector, for the cluster's logs
 
 Each cluster routes its own alerts with its own Alertmanager (Rancher Monitoring). Nothing is sent to another cluster.
@@ -20,7 +20,7 @@ Upgrading from glerp-monitoring 2.x: [docs/upgrade-3.0.0.md](https://github.com/
 |---|---|
 | storage | `NodeFilesystemSpaceWarning`, `NodeFilesystemSpaceCritical`, `NodeFilesystemMetricsMissing`; Longhorn `LonghornNodeStorageHigh`, `LonghornNodeStorageCritical`, `LonghornDiskStorageHigh`, `LonghornDiskStorageCritical`, `LonghornVolumeFaulted`, `LonghornVolumeDegraded`; `DirectPVDriveSpaceWarning` |
 | daily email | `EtcdSnapshotMissed`, `VeleroBackupFailed`, `VeleroBackupMissed`, `VeleroNeverSucceeded`, `RancherBackupMissed`, `BackupsNotMeasured`, `JobStuck`, `JobFailed`, `ScheduledJobOverdue`, `PodStuckStarting`, `VolumeNearlyFull`, and the weekly `AlertingWorks` |
-| dead-man switch | `HealthchecksPing`, always firing (when `healthchecks.enabled`) |
+| dead-man switch | `DeadManSwitch`, always firing (when `deadManSwitch.enabled`), except while every email fails |
 | Harvester | `HarvesterHostDown` (Harvester render only) |
 
 It also holds:
@@ -56,7 +56,7 @@ Every rule sets `alert_type` and `cluster` (from `cluster.name`), so the routes 
 | outages (rules labelled `page: telegram`) | also Telegram, and Slack if enabled: a short message with the alert, site or server, cluster, start time, and the Karma link (`alertmanager.consoleUrl`) |
 | the daily email (`alert_type: emaildigest`) | one email at `emailDigest.schedule`, listing everything open |
 | the weekly check (`alert_type: heartbeat`) | one email on `emailDigest.heartbeatDay`: alerting works |
-| `HealthchecksPing` | this cluster's healthchecks.io check, every `healthchecks.pingEvery` |
+| `DeadManSwitch` | a ping to Google Cloud Monitoring, every `deadManSwitch.pingEvery` |
 
 Alerts without `alert_type` (Watchdog, Rancher's built-in alerts) aren't emailed; Karma shows them.
 
@@ -84,7 +84,7 @@ No password, token or URL goes in values. With `eso.enabled`, they live in this 
 | `smtp` | `password` | imported once, or put by hand | `glerp-alerting-smtp` (`password`) |
 | `telegram` | `bot_token` | imported once, or put by hand | `glerp-alerting-telegram` (`bot_token`) |
 | `slack` | `webhook_url` | imported once, or put by hand | `glerp-alerting-slack` (`webhook_url`) |
-| `healthchecks` | `url` | put by hand | `glerp-healthchecks-ping` (`url`) |
+| `deadman` | `url`, `token` | put by hand | `glerp-deadman-ping` (`url`, `token`) |
 
 **Imported values.** `alertmanager.importExisting` copies the cluster's existing hand-made Secrets (from glerp-monitoring 2.x) into Vault, with a PushSecret:
 - The copy is made once (`updatePolicy: IfNotExists`), and a value already in Vault wins.
@@ -99,7 +99,7 @@ Turn the import off after the first install, then delete the old Secrets.
 read -rs -p 'Value: ' V; echo; printf %s "$V" | vault kv put secret/glerp-monitoring/smtp password=-; unset V
 ```
 
-The same with `telegram bot_token=-`, `slack webhook_url=-` or `healthchecks url=-`. `vault kv put` replaces every property at that path; these paths hold one each.
+The same with `telegram bot_token=-` or `slack webhook_url=-`. `vault kv put` replaces every property at that path; these paths hold one each. The dead-man path holds two: [dead-man-switch.md](https://github.com/green-llama/k8-glerp-monitoring/blob/main/docs/dead-man-switch.md), step 7.
 
 ESO reads Vault again every `eso.refreshInterval` (1 hour). To pick up a change now:
 
@@ -115,16 +115,17 @@ On a cluster without Vault (the Rancher management cluster, Harvester), set `eso
 s() { read -rs -p "$1: " V; echo; printf %s "$V" | kubectl -n cattle-monitoring-system create secret generic "$1" --from-file="$2"=/dev/stdin; unset V; }
 s glerp-alerting-smtp password
 s glerp-alerting-telegram bot_token      # if Telegram is on
-s glerp-healthchecks-ping url            # if healthchecks is on
 ```
 
-## healthchecks.io
+The dead-man Secret has two keys: [dead-man-switch.md](https://github.com/green-llama/k8-glerp-monitoring/blob/main/docs/dead-man-switch.md), step 7.
 
-1. In healthchecks.io, make a check for this cluster, named as its `cluster.name`. Period: `healthchecks.pingEvery` (5 minutes); grace: twice that.
-2. Put its ping URL in Vault as property `url` at `secret/glerp-monitoring/healthchecks` (see "Putting a value by hand"), or, without Vault, in the Secret `glerp-healthchecks-ping`, key `url`.
-3. Set `healthchecks.enabled: true`.
+## Dead-man switch
 
-The ping has its own small AlertmanagerConfig, so a missing URL stops only the ping: the check goes red, and email and Telegram carry on.
+When `deadManSwitch.enabled`, this cluster's Alertmanager pings the glerp-deadman service on Google Cloud Run every `deadManSwitch.pingEvery` (5 minutes), with this cluster's own token. When the pings stop for 15 minutes, Google Cloud Monitoring alerts the team by itself. That covers this cluster, its Prometheus, its Alertmanager or the site's internet being down. `DeadManSwitch` also stops while every email tried in the last 30 minutes failed, so broken email is reported too.
+
+The ping URL and token: Vault `secret/glerp-monitoring/deadman`, properties `url` and `token`, or, without Vault, the Secret `glerp-deadman-ping`, keys `url` and `token`. The ping has its own small AlertmanagerConfig, so a missing Secret stops only the ping: Google alerts, and email and Telegram carry on.
+
+Setup on the Google side, what the alert means, and how to snooze it: [docs/dead-man-switch.md](https://github.com/green-llama/k8-glerp-monitoring/blob/main/docs/dead-man-switch.md).
 
 ## Logs (Vector)
 

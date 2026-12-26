@@ -1,0 +1,35 @@
+{{- if .Values.deadManSwitch.enabled }}
+# Dead-man switch (docs/dead-man-switch.md). DeadManSwitch is always firing, and this cluster's
+# Alertmanager turns it into a ping to the glerp-deadman service on Google Cloud Run every
+# deadManSwitch.pingEvery. Google Cloud Monitoring alerts the team when a cluster's pings stop for
+# 15 minutes: Prometheus, this Alertmanager, the cluster or the site's internet is down.
+# The alert also stops while every email this Alertmanager tried in the last 30 minutes failed,
+# because email is how every other alert arrives: broken email reaches the team through Google.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: {{ .Release.Name }}-deadman
+  namespace: {{ .Values.namespace }}
+  labels:
+    {{- include "glerp-monitoring-agent.labels" . | nindent 4 }}
+    {{- include "glerp-monitoring-agent.prometheusRuleLabels" . | nindent 4 }}
+spec:
+  groups:
+    - name: glerp.deadman
+      rules:
+        - alert: DeadManSwitch
+          expr: |
+            vector(1) unless (
+              sum(increase(alertmanager_notifications_failed_total{integration="email"}[30m])) > 0
+              and
+              sum(increase(alertmanager_notifications_total{integration="email"}[30m]))
+                - sum(increase(alertmanager_notifications_failed_total{integration="email"}[30m])) < 0.5
+            )
+          labels:
+            severity: none
+            alert_type: deadman_ping
+            cluster: {{ $.Values.cluster.name | quote }}
+          annotations:
+            summary: "Always firing: keeps this cluster's dead-man switch in Google Cloud Monitoring fed ({{ .Values.cluster.name }})"
+            description: "Not a problem. It stops if alerting stops or every email fails; Google Cloud Monitoring then alerts the team (docs/dead-man-switch.md)."
+{{- end }}

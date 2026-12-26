@@ -786,11 +786,7 @@ Then close the old production upgrade task to 2.7.0 (458isg7rb3): 3.0 replaces i
 
 ## Later, each its own step and approval
 
-- **healthchecks.io.**
-  1. Make one check per cluster, named as its `cluster.name`, with period 5 minutes and grace 10.
-  2. Put its ping URL in that cluster's Vault, at a hidden prompt and without a newline (Vault would keep one):
-     `read -rs -p 'URL: ' V; echo; printf %s "$V" | vault kv put secret/glerp-monitoring/healthchecks url=-; unset V`
-  3. Set `healthchecks.enabled: true` in the agent.
+- **Dead-man switch in Google Cloud Monitoring** (change task bphku5dpg9; healthchecks.io was dropped). Each cluster's Alertmanager pings a small Cloud Run service every 5 minutes, and Google alerts when a cluster's pings stop for 15 minutes. That covers what the cluster can't report itself: the site's internet, the cluster, Prometheus or Alertmanager down, or every email failing. Needs agent 1.0.0-rc.11 and glerp-monitoring 3.0.0-rc.9 (the Karma filter). Setup, what the alert means, snoozing: [dead-man-switch.md](dead-man-switch.md).
 - **iDRAC hardware alerts** on production: `snmpExporter`, see [idrac-snmp.md](idrac-snmp.md). The interim block of pod traffic to host and iDRAC addresses (SOC 2 G-28, card pp0cmitg8i) would stop this polling. Either give the exporter pod a narrow exception in that block (UDP 161, iDRAC addresses only), or poll from Harvester's own monitoring.
 - **The Rancher management cluster and Harvester.** The decision is still open ([harvester.md](harvester.md)).
 - **RKE2 API audit logging** (SOC 2 G-10), which fills `{log_source="k8s-audit"}`.

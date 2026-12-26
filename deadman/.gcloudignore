@@ -1,0 +1,6 @@
+.gcloudignore
+.git
+__pycache__/
+test_main.py
+README.md
+gcp/

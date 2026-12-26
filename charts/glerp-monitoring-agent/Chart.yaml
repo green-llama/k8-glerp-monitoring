@@ -5,18 +5,20 @@ description: >
   The monitoring every GLerp cluster runs, including Harvester and the Rancher management
   cluster: storage, node disk, Longhorn, DirectPV, backup and Harvester alert rules for the
   cluster's own Prometheus, the recording rules the GLerp dashboards read, the cluster's own
-  alert delivery (email, Telegram for outages, the daily email, healthchecks.io), and Vector
+  alert delivery (email, Telegram for outages, the daily email, the dead-man ping), and Vector
   for the cluster's logs.
 type: application
-version: 1.0.0-rc.10
-appVersion: "1.0.0-rc.10"
+version: 1.0.0-rc.11
+appVersion: "1.0.0-rc.11"
 annotations:
   artifacthub.io/prerelease: "true"
   artifacthub.io/changes: |
     - kind: added
-      description: "First release: the per-cluster rules, monitors and Vector from glerp-monitoring 2.7.0, and this cluster's own alert delivery (email by severity, Telegram for outages, the daily email and weekly check, the healthchecks.io ping), with receiver Secrets from the cluster's Vault through ESO or made by hand where there is no Vault. Every alert carries the cluster label from cluster.name, which is required. docs/upgrade-3.0.0.md"
+      description: "First release: the per-cluster rules, monitors and Vector from glerp-monitoring 2.7.0, and this cluster's own alert delivery (email by severity, Telegram for outages, the daily email and weekly check, the dead-man ping), with receiver Secrets from the cluster's Vault through ESO or made by hand where there is no Vault. Every alert carries the cluster label from cluster.name, which is required. docs/upgrade-3.0.0.md"
     - kind: added
       description: "Vector drops containers that log nothing useful (vector.excludeContainers, default pushprox-client: about half of dev's system logs) and sends one request per batch period (vector.batchSeconds, 10 s). vector.sink.generalUrl may be empty, to send only audit and sign-in logs"
+    - kind: changed
+      description: "Dead-man switch: healthchecks.* is now deadManSwitch.*, and the always-firing DeadManSwitch pings the glerp-deadman service on Google Cloud Run, where Google Cloud Monitoring alerts when a cluster's pings stop for 15 minutes. The ping URL and token come from Vault (deadman: url, token) into the Secret glerp-deadman-ping, and the token goes in the Authorization header. It also stops while every email failed for 30 minutes. docs/dead-man-switch.md"
 keywords:
   - monitoring
   - alerting

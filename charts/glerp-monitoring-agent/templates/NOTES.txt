@@ -127,7 +127,7 @@ The receiver Secrets come from this cluster's Vault. All should show SecretSynce
 {{- else }}
 
 No ESO: the receiver Secrets must exist in {{ .Values.prometheusNamespace }}, made by hand
-(README, "Without Vault"): glerp-alerting-smtp{{ if .Values.alertmanager.telegram.enabled }}, glerp-alerting-telegram{{ end }}{{ if .Values.alertmanager.slack.enabled }}, glerp-alerting-slack{{ end }}{{ if .Values.healthchecks.enabled }}, glerp-healthchecks-ping{{ end }}.
+(README, "Without Vault"): glerp-alerting-smtp{{ if .Values.alertmanager.telegram.enabled }}, glerp-alerting-telegram{{ end }}{{ if .Values.alertmanager.slack.enabled }}, glerp-alerting-slack{{ end }}{{ if .Values.deadManSwitch.enabled }}, glerp-deadman-ping{{ end }}.
 {{- end }}
 
 The operator accepts the AlertmanagerConfig only once its Secrets exist; until then it logs

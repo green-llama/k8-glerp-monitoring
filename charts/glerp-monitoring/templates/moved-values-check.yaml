@@ -4,12 +4,13 @@ renamed a few settings. Settings left behind would be ignored without a word, so
 and name them. docs/upgrade-3.0.0.md
 */}}
 {{- $moved := list }}
-{{- range $k := list "alertmanager" "emailDigest" "healthchecks" "harvester" "vector" "longhorn" "directpv" }}
+{{- range $k := list "alertmanager" "emailDigest" "harvester" "vector" "longhorn" "directpv" }}
 {{- if hasKey $.Values $k }}{{ $moved = append $moved $k }}{{ end }}
 {{- end }}
 {{- range $k := list "longhornNodeWarningPct" "longhornNodeCriticalPct" "longhornVolumeDegradedFor" "directpvDriveWarningPct" "nodeFilesystemWarningPct" "nodeFilesystemCriticalPct" }}
 {{- if hasKey $.Values.alerts $k }}{{ $moved = append $moved (printf "alerts.%s" $k) }}{{ end }}
 {{- end }}
+{{- if hasKey .Values "healthchecks" }}{{ $moved = append $moved "healthchecks (now deadManSwitch, pinging Google Cloud Monitoring: docs/dead-man-switch.md)" }}{{ end }}
 {{- if hasKey .Values.karma "publicUrl" }}{{ $moved = append $moved "karma.publicUrl (now alertmanager.consoleUrl)" }}{{ end }}
 {{- with $moved }}
 {{- fail (printf "glerp-monitoring 3.0.0: these settings moved to glerp-monitoring-agent: %s. Remove them from this release's values and set them in the agent. docs/upgrade-3.0.0.md" (join ", " .)) }}

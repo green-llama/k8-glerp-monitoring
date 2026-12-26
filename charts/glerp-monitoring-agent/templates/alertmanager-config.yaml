@@ -1,6 +1,6 @@
 {{- /*
 This cluster's alert delivery, in this cluster's own Alertmanager: email by severity, Telegram
-for outages, the daily email, and this cluster's healthchecks.io ping. Every cluster routes its
+for outages, the daily email, and this cluster's dead-man ping. Every cluster routes its
 own alerts, so none depends on another being up. Every GLerp rule sets alert_type and cluster.
 
 In Rancher Monitoring's namespace, beside Alertmanager and the receiver Secrets. Rancher's
@@ -28,10 +28,10 @@ spec:
   route:
     receiver: email-alerts
     # GLerp alerts only: Rancher's built-in alerts carry no alert_type and fall through to
-    # Rancher's default receiver. Healthchecks pings have their own configs (below).
+    # Rancher's default receiver. Dead-man pings have their own config (below).
     matchers:
       - {name: alert_type, matchType: "=~", value: ".+"}
-      - {name: alert_type, matchType: "!=", value: healthcheck_ping}
+      - {name: alert_type, matchType: "!=", value: deadman_ping}
     groupBy: [alertname, site, namespace, node, host, cluster]
     groupWait: 30s
     groupInterval: 5m
@@ -187,32 +187,36 @@ spec:
             {{ "{{" }}- end {{ "}}" }}
       {{- end }}
     {{- end }}
-{{- if .Values.healthchecks.enabled }}
+{{- if .Values.deadManSwitch.enabled }}
 ---
-# Dead-man switch: the always-firing HealthchecksPing (prometheusrule-healthchecks.yaml) pings
-# this cluster's healthchecks.io check. A config of its own, so a missing ping URL stops only
-# the pings, never the rest of alerting.
+# Dead-man switch: the always-firing DeadManSwitch (prometheusrule-deadman.yaml) pings this
+# cluster's check in Google Cloud Monitoring (docs/dead-man-switch.md). A config of its own, so a
+# missing Secret stops only the pings, never the rest of alerting.
 apiVersion: monitoring.coreos.com/v1alpha1
 kind: AlertmanagerConfig
 metadata:
-  name: {{ .Release.Name }}-healthchecks
+  name: {{ .Release.Name }}-deadman
   namespace: {{ .Values.prometheusNamespace }}
   labels:
     {{- include "glerp-monitoring-agent.labels" . | nindent 4 }}
     {{- include "glerp-monitoring-agent.prometheusRuleLabels" . | nindent 4 }}
 spec:
   route:
-    receiver: ping
+    receiver: deadman
     matchers:
-      - {name: alert_type, value: healthcheck_ping}
+      - {name: alert_type, value: deadman_ping}
     groupBy: [alert_type]
     groupWait: 0s
     groupInterval: 1m
-    repeatInterval: {{ .Values.healthchecks.pingEvery }}
+    repeatInterval: {{ .Values.deadManSwitch.pingEvery }}
   receivers:
-    # Any HTTP POST to the check's ping URL counts as a ping. The URL is a secret.
-    - name: ping
+    # The token goes in the Authorization header, so it is never in a URL or a request log.
+    - name: deadman
       webhookConfigs:
-        - urlSecret: {name: glerp-healthchecks-ping, key: url}
+        - urlSecret: {name: glerp-deadman-ping, key: url}
+          httpConfig:
+            authorization:
+              type: Bearer
+              credentials: {name: glerp-deadman-ping, key: token}
           sendResolved: false
 {{- end }}

@@ -7,12 +7,12 @@ Harvester runs our RKE2 clusters as virtual machines, so a problem in Harvester 
 | What | Recommended | How |
 |---|---|---|
 | Alert rules: host down, Longhorn disks and VM disks, host filesystems | Harvester's own Prometheus | glerp-monitoring-agent, rendered and applied with kubectl ([1](#1-alerts)) |
-| Who gets alerts: email, Telegram for outages, healthchecks.io dead-man switch | Harvester's own Alertmanager | the agent's AlertmanagerConfig, with receiver Secrets made by hand (no Vault on Harvester) ([1](#1-alerts)) |
+| Who gets alerts: email, Telegram for outages, the dead-man switch (Google Cloud Monitoring) | Harvester's own Alertmanager | the agent's AlertmanagerConfig, with receiver Secrets made by hand (no Vault on Harvester) ([1](#1-alerts)) |
 | Review, acknowledge, defer | Harvester's Alertmanager (silences) | through the Harvester UI's monitoring pages |
 | Metric history and dashboards | Harvester's own Prometheus and Grafana | the storage dashboards imported there; nothing sent to production ([2](#2-metrics)) |
 | Logs | audit and sign-in logs only, to production's log intake | Harvester's logging add-on ([3](#3-logs)) |
 
-Harvester's alerts then don't depend on production, and nothing but a few audit lines crosses to it. If Harvester's alerting stops, its own healthchecks.io check goes red, and healthchecks.io tells the team by email and Telegram on its own.
+Harvester's alerts then don't depend on production, and nothing but a few audit lines crosses to it. If Harvester's alerting stops, its pings to Google stop, and Google Cloud Monitoring tells the team on its own ([dead-man-switch.md](dead-man-switch.md)).
 
 ## 0. Before you start: read-only checks
 
@@ -65,7 +65,7 @@ A Change Management task of its own, once decided. glerp-monitoring-agent is not
 | LonghornNodeStorageHigh / Critical | a host's Longhorn disks over 90 / 95 % **actually used** |
 | LonghornDiskStorageHigh / Critical | one Longhorn disk over 90 / 95 % actually used, on hosts with more than one disk |
 | NodeFilesystemSpaceWarning / Critical, NodeFilesystemMetricsMissing | host filesystems over 80 / 90 %, or no disk metrics |
-| HealthchecksPing | always firing; Harvester's Alertmanager pings the "harvester" check at healthchecks.io |
+| DeadManSwitch | always firing; Harvester's Alertmanager pings Google Cloud Monitoring as `harvester` |
 
 Every alert carries `cluster="harvester"`, and every email is marked `[GLerp harvester]`.
 
@@ -83,16 +83,17 @@ The daily email checks are left out (`emailDigest.enabled=false`): they are abou
    vault kv get -field=password secret/glerp-monitoring/smtp | $K create secret generic glerp-alerting-smtp --from-file=password=/dev/stdin
    vault kv get -field=bot_token secret/glerp-monitoring/telegram | $K create secret generic glerp-alerting-telegram --from-file=bot_token=/dev/stdin
    ```
-   The healthchecks.io ping URL for the "harvester" check, at a hidden prompt:
+   The dead-man ping URL and token: first `python3 gcp/tokens.py add harvester` in Cloud Shell ([dead-man-switch.md](dead-man-switch.md), "Add a cluster"), then:
    ```bash
-   read -rs -p 'Ping URL: ' V; echo; printf %s "$V" | $K create secret generic glerp-healthchecks-ping --from-file=url=/dev/stdin; unset V
+   read -r -p 'URL: ' U; read -rs -p 'Token: ' T; echo
+   $K create secret generic glerp-deadman-ping --from-literal=url="$U" --from-file=token=<(printf %s "$T"); unset U T
    ```
 2. **Render and review:**
    ```bash
    helm repo update green-llama
    helm template glerp-monitoring-agent green-llama/glerp-monitoring-agent --version <1.0.x> \
      --set cluster.name=harvester --set namespace=cattle-monitoring-system --set eso.enabled=false \
-     --set harvester.enabled=true --set healthchecks.enabled=true \
+     --set harvester.enabled=true --set deadManSwitch.enabled=true \
      --set emailDigest.enabled=false --set longhorn.enabled=false \
      --set alerts.longhornVolumeDegradedFor=2h \
      --set alerts.longhornNodeWarningPct=90 --set alerts.longhornNodeCriticalPct=95 \
@@ -102,7 +103,7 @@ The daily email checks are left out (`emailDigest.enabled=false`): they are abou
      --set glerpIssue.baseUrl=https://greenllama.tech > harvester-agent.yaml
    sed -i 's#app.kubernetes.io/managed-by: Helm#app.kubernetes.io/managed-by: manual#' harvester-agent.yaml
    ```
-   Six objects: two AlertmanagerConfigs (the routes, and the healthchecks.io ping) and four PrometheusRules. `managed-by: manual`, because Helm doesn't own them. Then `kubectl diff -f harvester-agent.yaml`, and `kubectl apply -f harvester-agent.yaml`.
+   Six objects: two AlertmanagerConfigs (the routes, and the dead-man ping) and four PrometheusRules. `managed-by: manual`, because Helm doesn't own them. Then `kubectl diff -f harvester-agent.yaml`, and `kubectl apply -f harvester-agent.yaml`.
 3. **Add-on values** (Harvester UI: Advanced, Add-ons, rancher-monitoring, Edit YAML). Add these to what is there, keeping the rest:
    ```yaml
    alertmanager:
@@ -119,7 +120,7 @@ The daily email checks are left out (`emailDigest.enabled=false`): they are abou
 4. **Check:**
    - Harvester's Alertmanager status lists the agent's routes (`glerp-monitoring-agent`), and the operator logs no error for them.
    - On Harvester's Prometheus (port-forward 9090), the glerp rules load with no errors.
-   - healthchecks.io's "harvester" check turns green within 10 minutes.
+   - Within 10 minutes, Logs Explorer in the dead-man project shows pings from `harvester`. Then make its alert policy ([dead-man-switch.md](dead-man-switch.md), "Add a cluster").
    - A test alert in Harvester's Alertmanager arrives by email, marked `[GLerp harvester]`. Post it to Alertmanager's API through a short port-forward; Rancher's newer Alertmanager images have no `amtool`:
      ```bash
      kubectl --kubeconfig <harvester kubeconfig> -n cattle-monitoring-system port-forward svc/rancher-monitoring-alertmanager 19093:9093 --request-timeout=20s >/dev/null 2>&1 & PF=$!; sleep 3
@@ -127,7 +128,7 @@ The daily email checks are left out (`emailDigest.enabled=false`): they are abou
        -d '[{"labels":{"alertname":"HarvesterTestAlert","alert_type":"harvester","severity":"warning","cluster":"harvester"},"annotations":{"summary":"Test alert from the Harvester rollout"}}]'
      kill $PF
      ```
-     It resolves on its own after 5 minutes. This, and silencing `HealthchecksPing` for 20 minutes to see healthchecks.io report "harvester" down and back, is the evidence for poc75rfvtn.
+     It resolves on its own after 5 minutes. This, and the dead-man test ([dead-man-switch.md](dead-man-switch.md), "Testing it"), is the evidence for poc75rfvtn.
 
 **Planned host maintenance and upgrades:** first silence `HarvesterHostDown` for that host, with a comment ([alert-response.md](alert-response.md)). A Harvester upgrade reboots every host in turn.
 
@@ -153,8 +154,8 @@ General host logs stay on Harvester. Which streams the add-on can collect depend
 
 A Harvester upgrade can reset an add-on's values. Afterwards check:
 - The `rancher-monitoring` add-on values still have the matcher strategy and `retentionSize`.
-- `kubectl -n cattle-monitoring-system get alertmanagerconfig,prometheusrule -l app.kubernetes.io/name=glerp-monitoring-agent` still lists the six objects, and the three receiver Secrets are still there.
-- healthchecks.io's "harvester" check is green.
+- `kubectl -n cattle-monitoring-system get alertmanagerconfig,prometheusrule -l app.kubernetes.io/name=glerp-monitoring-agent` still lists the six objects, and the three receiver Secrets (SMTP, Telegram, dead-man) are still there.
+- Logs Explorer in the dead-man project shows recent pings from `harvester`.
 
 ## Not yet done
 

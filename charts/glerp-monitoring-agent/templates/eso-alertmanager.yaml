@@ -2,8 +2,8 @@
 {{- $am := .Values.alertmanager }}
 {{- /*
 Receiver Secrets for the AlertmanagerConfig, read from this cluster's Vault into Rancher
-Monitoring's namespace. Not generated: they come from outside (SMTP provider, Telegram,
-healthchecks.io). importExisting copies this cluster's existing hand-made Secrets into its Vault
+Monitoring's namespace. Not generated: they come from outside (SMTP provider, Telegram, the
+dead-man service). importExisting copies this cluster's existing hand-made Secrets into its Vault
 once (IfNotExists). The SMTP Secret must exist before the main AlertmanagerConfig is valid: on
 the first install, import it or put it in Vault first (README, "First install").
 */}}
@@ -29,13 +29,14 @@ spec:
     - secretKey: {{ $i.key }}
       remoteRef: {key: {{ include "glerp-monitoring-agent.vaultKey" (dict "ctx" $ "name" $i.name) }}, property: {{ $i.key }}}
 {{- end }}
-{{- if .Values.healthchecks.enabled }}
+{{- if .Values.deadManSwitch.enabled }}
 ---
-# This cluster's healthchecks.io ping URL:  vault kv put <mount>/<path>/healthchecks url=-
+# This cluster's dead-man ping URL and token (docs/dead-man-switch.md):
+#   vault kv put <mount>/<path>/deadman url=https://<service>/ping/<cluster.name> token=-
 apiVersion: external-secrets.io/v1
 kind: ExternalSecret
 metadata:
-  name: glerp-healthchecks-ping
+  name: glerp-deadman-ping
   namespace: {{ .Values.prometheusNamespace }}
   labels:
     {{- include "glerp-monitoring-agent.labels" . | nindent 4 }}
@@ -43,11 +44,13 @@ spec:
   refreshInterval: {{ .Values.eso.refreshInterval }}
   secretStoreRef: {kind: ClusterSecretStore, name: {{ .Values.eso.readStore }}}
   target:
-    name: glerp-healthchecks-ping
+    name: glerp-deadman-ping
     creationPolicy: Owner
   data:
-    - secretKey: url
-      remoteRef: {key: {{ include "glerp-monitoring-agent.vaultKey" (dict "ctx" . "name" "healthchecks") }}, property: url}
+    {{- range $k := list "url" "token" }}
+    - secretKey: {{ $k }}
+      remoteRef: {key: {{ include "glerp-monitoring-agent.vaultKey" (dict "ctx" $ "name" "deadman") }}, property: {{ $k }}}
+    {{- end }}
 {{- end }}
 {{- $props := dict "smtp" "password" "telegram" "bot_token" "slack" "webhook_url" }}
 {{- range $name, $imp := $am.importExisting }}

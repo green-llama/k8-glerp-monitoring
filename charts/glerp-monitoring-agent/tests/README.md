@@ -6,6 +6,7 @@ and with which labels and text. Render the rules first, then run the tests:
 ```bash
 mkdir -p /tmp/rt && cp tests/*_test.yaml /tmp/rt/
 helm template t . --set cluster.name=gl-dev2 --set harvester.enabled=true --set directpv.enabled=true \
+  --set deadManSwitch.enabled=true \
   | python3 -c 'import sys,yaml
 for d in yaml.safe_load_all(sys.stdin):
     if d and d.get("kind")=="PrometheusRule":

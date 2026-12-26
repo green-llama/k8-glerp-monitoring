@@ -1,0 +1,52 @@
+# One alert policy per cluster (docs/dead-man-switch.md, step 9). @CLUSTER@ and @CHANNELS@ are
+# filled in when it is created:
+#   sed -e "s|@CLUSTER@|$C|g" -e "s|@CHANNELS@|$CH|g" alert-policy.yaml > /tmp/policy-$C.yaml
+#   gcloud monitoring policies create --policy-from-file=/tmp/policy-$C.yaml
+# The documentation below is the body of the alert email and of the incident page.
+displayName: "GLerp dead-man: @CLUSTER@ stopped checking in"
+severity: CRITICAL
+userLabels:
+  cluster: @CLUSTER@
+  app: glerp-deadman
+combiner: OR
+conditions:
+  - displayName: "No heartbeat from @CLUSTER@ for 15 minutes"
+    conditionAbsent:
+      # Summed across Cloud Run revisions, so a redeploy (a new revision) is not an absence.
+      filter: >-
+        resource.type="cloud_run_revision"
+        AND metric.type="logging.googleapis.com/user/glerp_deadman_ping"
+        AND metric.label.cluster="@CLUSTER@"
+      aggregations:
+        - alignmentPeriod: 300s
+          perSeriesAligner: ALIGN_SUM
+          crossSeriesReducer: REDUCE_SUM
+          groupByFields: [metric.label.cluster]
+      duration: 900s
+      trigger:
+        count: 1
+alertStrategy:
+  notificationPrompts: [OPENED, CLOSED]
+notificationChannels: [@CHANNELS@]
+documentation:
+  mimeType: text/markdown
+  subject: "[GLerp dead-man] @CLUSTER@ has not checked in for 15 minutes"
+  content: |
+    **@CLUSTER@ has stopped checking in.** Its Alertmanager pings Google every 5 minutes, and
+    none has arrived for 15 minutes. Something in the chain Prometheus → Alertmanager → the
+    site's internet → Google is down, or every email that cluster tried in the last 30
+    minutes failed. **Its other alerts may not be reaching you**, so look now.
+
+    **First checks**
+
+    1. **Did the other cluster alert too?** Both at once: the site's internet, power or
+       Harvester (both clusters run there), or Google itself (status.cloud.google.com).
+    2. **Open @CLUSTER@'s Karma** (dev: alerts.dev.greenllama.tech:10443, production:
+       alerts.greenllama.tech). It won't open: the cluster or its ingress is down.
+       It opens: check Alertmanager and email (runbook, "When the alert comes").
+    3. **Planned work on @CLUSTER@?** Snooze this policy for the length of the work
+       (Monitoring → Alerting → Snooze).
+
+    An email saying the incident is **closed** means the pings are back.
+
+    Runbook: https://github.com/green-llama/k8-glerp-monitoring/blob/main/docs/dead-man-switch.md

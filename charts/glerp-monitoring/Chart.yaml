@@ -9,13 +9,13 @@ description: >
   production. Alert rules and alert delivery are in glerp-monitoring-agent. New sites are found
   by labelling their Service.
 type: application
-version: 3.0.0-rc.8
-appVersion: "3.0.0-rc.8"
+version: 3.0.0-rc.9
+appVersion: "3.0.0-rc.9"
 annotations:
   artifacthub.io/prerelease: "true"
   artifacthub.io/changes: |
     - kind: changed
-      description: "Alert rules and this cluster's alert delivery (Alertmanager routes, email, Telegram for outages, the daily email, healthchecks.io) moved to glerp-monitoring-agent, which every cluster installs. Every cluster routes its own alerts and keeps its own logs: nothing is sent between dev and production. docs/upgrade-3.0.0.md"
+      description: "Alert rules and this cluster's alert delivery (Alertmanager routes, email, Telegram for outages, the daily email, the dead-man ping) moved to glerp-monitoring-agent, which every cluster installs. Every cluster routes its own alerts and keeps its own logs: nothing is sent between dev and production. docs/upgrade-3.0.0.md"
     - kind: changed
       description: "Karma, the log stores (VictoriaLogs) and log alerts, and iDRAC hardware alerts work on this cluster only: Karma reads this cluster's Alertmanager, Vector on this cluster fills its stores"
     - kind: added
@@ -34,6 +34,8 @@ annotations:
       description: "Maintenance windows record who scheduled them, and their silences are limited to this cluster"
     - kind: fixed
       description: "Deleting a maintenance window now expires its Alertmanager silence. The server called a path Alertmanager doesn't have (DELETE /api/v2/silences/<id>), so the silence ran to its end time"
+    - kind: changed
+      description: "Karma hides DeadManSwitch (the agent's renamed dead-man alert) instead of HealthchecksPing. A leftover healthchecks block in this chart's values now names its new place, the agent's deadManSwitch. docs/dead-man-switch.md"
 keywords:
   - monitoring
   - uptime

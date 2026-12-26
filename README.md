@@ -9,7 +9,7 @@ logs: nothing is sent between dev and production.
 | Chart | Installed on | What |
 |---|---|---|
 | **glerp-monitoring** (this README) | dev and production | site probes and SLA, VictoriaMetrics, dashboards, customer storage alerts, security scans, Maintenance Admin, Karma, the log stores with log alerts and the log search page, iDRAC hardware alerts |
-| [glerp-monitoring-agent](https://github.com/green-llama/helm-charts/tree/main/charts/glerp-monitoring-agent) | every cluster | storage, backup and node alert rules; the cluster's own alert delivery (email, Telegram for outages, daily email, healthchecks.io); Vector for the cluster's logs |
+| [glerp-monitoring-agent](https://github.com/green-llama/helm-charts/tree/main/charts/glerp-monitoring-agent) | every cluster | storage, backup and node alert rules; the cluster's own alert delivery (email, Telegram for outages, daily email, the dead-man ping); Vector for the cluster's logs |
 
 Upgrading from 2.x: [docs/upgrade-3.0.0.md](https://github.com/green-llama/k8-glerp-monitoring/blob/main/docs/upgrade-3.0.0.md). Rollout: [docs/rollout.md](https://github.com/green-llama/k8-glerp-monitoring/blob/main/docs/rollout.md).
 
@@ -299,7 +299,7 @@ glerp-monitoring evaluates the site and ISP alerts. Since 3.0 it no longer sends
 - email by severity
 - Telegram for outages only (`page: telegram`: site down, internet down, server hardware critical, Harvester host down)
 - the daily email
-- the healthchecks.io dead-man switch
+- the dead-man ping to Google Cloud Monitoring ([docs/dead-man-switch.md](docs/dead-man-switch.md))
 
 Every message names its cluster. The agent's README covers the email, Telegram and Slack settings,
 and the secrets, which ESO keeps in the cluster's Vault.
@@ -390,7 +390,7 @@ Other alert families, each with its own page:
 - Server hardware over SNMPv3 (`ServerHardwareCritical` pages Telegram): this chart, [docs/idrac-snmp.md](docs/idrac-snmp.md)
 - Harvester: host down (`HarvesterHostDown` pages Telegram), VM disks and host storage, evaluated on Harvester: [docs/harvester.md](docs/harvester.md)
 - Alerts from logs (SSH failures, root SSH, Secret/RBAC changes by people): this chart, [docs/logging.md](docs/logging.md)
-- Dead-man switch (`HealthchecksPing` → healthchecks.io): glerp-monitoring-agent
+- Dead-man switch (`DeadManSwitch` → Google Cloud Monitoring): glerp-monitoring-agent, [docs/dead-man-switch.md](docs/dead-man-switch.md)
 
 All of them show in the cluster's Karma: [docs/karma.md](docs/karma.md).
 
