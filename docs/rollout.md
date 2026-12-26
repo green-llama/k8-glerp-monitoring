@@ -66,6 +66,17 @@ Production only:
 - external-dns publishes every route name under greenllama.tech. There is no wildcard record.
 - The receiver Secrets are `alertmanager-smtp-secret` (`smtp_auth_password`) and `telegram-alertmanager-secret` (`bot_token`).
 
+### Production gating results (2026-12-26)
+
+- **G1:** admin user `admin`; the password isn't the chart default.
+- **G2:** basic sign-in off.
+- **G4:** glerp-monitoring 2.6.1, revision 28, `cluster.name` `prod-pec-cluster`.
+  - Values that move to the agent: `alertmanager.email.smarthost` and `authUsername`, `alertmanager.telegram.enabled` and `chatId`, `emailDigest.enabled`, `alerts.nodeFilesystemWarningPct` and `nodeFilesystemCriticalPct`.
+  - Removed: `directpv.podSelectorValue`, `maintenanceAdmin.grafanaToken`, `maintenanceAdmin.auth.password`.
+  - Maintenance Admin's host settings stay: `maintenance.greenllama.tech`, port 443.
+- **G6:** room on wn02, wn03 and wn04: about 425 GiB free on each, at most 112 GiB of 491 GiB scheduled. wn01's Longhorn disk reports no capacity (seen on 2026-12-24 too), so the log volumes' replicas go to the other three.
+- **G8:** the ESO stores sign in with the same roles as dev's: `eso-universal-reader` and `eso-pushwriter`, auth mount `kubernetes`, KV v2 at `secret`. The owner confirmed that production's Vault has the same policies as dev's, so the Vault reads weren't run. Step 2.2's ESO checks prove them.
+
 ### Google sign-in callbacks (one time, both clusters)
 
 Before opening Karma or the log search page: in Google Cloud Console, APIs & Services, Credentials, open the OAuth client that already lists `https://maintenance.dev.greenllama.tech:10443/_oauth`, and add these Authorized redirect URIs:
@@ -200,6 +211,8 @@ On rc.8 every check passed. Two refinements followed (owner-approved 2026-12-25)
 - Agent rc.9: Vector drops `pushprox-proxy` and the info lines of four chatty containers (`vector.warningsOnlyContainers`), and removes terminal colour codes. Measured on dev, four containers made 95 % of the general store, mostly repeated lines ([logging.md](logging.md#measured-in-the-store-dev-2026-12-25)).
 - glerp-monitoring rc.4: the log alerts stay open an hour after their last match (`victoriaLogs.alerts.keepFiringFor`). The SSH test alert had been in Karma for only 5 minutes.
 
+Steps 1.2 to 1.5 left `directpv.enabled` unset in the agent. It is false by default there; in 2.x it was true. So DirectPV hasn't been scraped on dev since the move to 3.0 (2026-12-25, about 17:15 UTC), and DirectPVDriveSpaceWarning couldn't fire. This was found on 2026-12-26, while checking production's values. Step 1.6 turns it back on, and 1.2 and 2.2 now set it.
+
 ### 1.1 Grafana basic sign-in (Rancher Monitoring)
 
 1. In Rancher, on the dev cluster: Apps, Installed Apps, `rancher-monitoring`, Upgrade (same version), Edit YAML.
@@ -237,6 +250,8 @@ alertmanager:
   importExisting:
     smtp: {enabled: true}
     telegram: {enabled: <true if G3 lists telegram-alertmanager-secret>}
+directpv:
+  enabled: true      # dev and production have DirectPV. 2.x scraped it by default; the agent doesn't.
 vector:
   enabled: true
   sink:
@@ -247,7 +262,7 @@ vector:
 Also copy, unchanged from glerp-monitoring's values, each of these that G4 lists:
 - `emailDigest`
 - `longhorn`
-- `directpv`, without `podSelectorKey` and `podSelectorValue` (no longer used)
+- the rest of `directpv`, except `podSelectorKey` and `podSelectorValue` (no longer used)
 - `alerts.longhornNode*`, `alerts.longhornVolumeDegradedFor`, `alerts.directpvDriveWarningPct`, `alerts.nodeFilesystem*`
 - `glerpIssue`
 
@@ -255,6 +270,7 @@ Vector starts before its stores exist (step 1.3). It holds the logs in its buffe
 
 Check what Rancher saved first: `saved glerp-monitoring-agent`. It shows:
 - `cluster.name`;
+- `directpv.enabled = true`;
 - `vector.enabled = true` and both `vector.sink` URLs;
 - the `alertmanager` values above, and the blocks you copied;
 - no `null`.
@@ -374,6 +390,27 @@ Checks:
 
 Back-out: upgrade each back to its previous version (agent rc.8, glerp-monitoring rc.3), values unchanged.
 
+### 1.6 Turn DirectPV scraping back on (dev)
+
+1. Rancher, on the dev cluster: Apps, Installed Apps, `glerp-monitoring-agent`, Upgrade, same version (`1.0.0-rc.9`), Edit YAML. Add at the top level:
+
+   ```yaml
+   directpv:
+     enabled: true
+   ```
+
+2. `saved glerp-monitoring-agent`: `directpv.enabled = true`, the other values as before, no `null`.
+
+Checks:
+- The PodMonitor exists: `kubectl -n glerp-monitoring get podmonitor glerp-monitoring-agent-directpv --request-timeout=10s`.
+- Within two minutes Prometheus has DirectPV's volume series again, 12 as before the gap:
+
+  ```bash
+  kubectl get --raw '/api/v1/namespaces/cattle-monitoring-system/services/http:rancher-monitoring-prometheus:9090/proxy/api/v1/query?query=count(directpv_stats_bytes_used)' --request-timeout=20s
+  ```
+
+Back-out: set `directpv.enabled` back to `false` (upgrade, same version).
+
 ## 2. Production
 
 The same as dev, with production's names. Production goes from 2.6.1 straight to 3.0.0, so it also takes 2.7.0's changes ([upgrade-2.7.0.md](upgrade-2.7.0.md)):
@@ -386,18 +423,25 @@ As in step 1.1, on production.
 
 ### 2.2 Install the agent
 
-As in step 1.2, with:
+As in step 1.2, with these values. They are the moved values production's G4 listed (2026-12-26); copy each `<as today>` from glerp-monitoring's current values (Installed Apps, `glerp-monitoring`, Values YAML):
 
 ```yaml
 cluster:
-  name: <G4's cluster.name; if unset, prod-pec-cluster>
+  name: prod-pec-cluster
 alertmanager:
-  email: {smarthost: <as today>, from: <as today>, to: <as today>, authUsername: <as today>, requireTLS: true}
+  email: {smarthost: <as today>, authUsername: <as today>}
   telegram: {enabled: <as today>, chatId: <as today>}
   consoleUrl: https://alerts.greenllama.tech
   importExisting:
     smtp: {enabled: true}
     telegram: {enabled: true}      # section 0: telegram-alertmanager-secret exists
+emailDigest:
+  enabled: <as today>
+alerts:
+  nodeFilesystemWarningPct: <as today>
+  nodeFilesystemCriticalPct: <as today>
+directpv:
+  enabled: true
 vector:
   enabled: true
   sink:
@@ -405,11 +449,34 @@ vector:
     auditUrl: http://glerp-monitoring-vlogs-audit.glerp-monitoring.svc:9428
 ```
 
-Also copy the moved blocks from glerp-monitoring's values that G4 lists, as on dev.
+- `from`, `to` and `requireTLS` aren't set on production: their defaults are the same in both charts.
+- `directpv.podSelectorValue` isn't copied: it is no longer used.
+
+`saved glerp-monitoring-agent` shows each value above, with `authUsername` hidden, and no `null`. `emailDigest.enabled` and the two thresholds show only where they differ from the agent's defaults (true, 80 and 90), because Rancher saves only what differs.
+
+Then the checks of step 1.2, and the DirectPV PodMonitor exists: `kubectl -n glerp-monitoring get podmonitor glerp-monitoring-agent-directpv --request-timeout=10s`.
+
+Before step 2.3, check that the certificate of production's `tlsSecretName` covers the three new names. Karma's and the log search page's routes use it, as the report server's does today:
+
+```bash
+t=$(kubectl -n glerp-monitoring get secret -l owner=helm,name=glerp-monitoring,status=deployed --request-timeout=10s -o jsonpath='{.items[0].data.release}' | base64 -d | base64 -d | gunzip | python3 -c 'import json,sys; print((json.load(sys.stdin).get("config") or {}).get("tlsSecretName",""))')
+echo "tlsSecretName=$t"
+kubectl -n traefik-system get secret "$t" --request-timeout=10s -o jsonpath='{.data.tls\.crt}' | base64 -d | openssl x509 -noout -ext subjectAltName -enddate
+```
+
+It lists `*.greenllama.tech` (or the three names) and an end date weeks away.
 
 ### 2.3 Upgrade glerp-monitoring to 3.0.0-rc.4
 
-As in step 1.3, from 2.6.1, with:
+As in step 1.3, from 2.6.1. In Edit YAML:
+1. Remove what moved to the agent in 2.2: `alertmanager`, `emailDigest`, `directpv` (with its `podSelectorValue`), `alerts.nodeFilesystemWarningPct` and `alerts.nodeFilesystemCriticalPct`.
+2. Remove `maintenanceAdmin.grafanaToken` and `maintenanceAdmin.auth.password`.
+3. Keep the rest as it is:
+   - `cluster.name`, `tlsSecretName`, `externalDnsTarget`;
+   - `reportHostname`, `reportPort`, `scanTargets`, `zapScan`, `kubeBench`, `trivy-operator`, `prometheus-pushgateway`, `ghcrRegistryAuth`;
+   - `victoriaMetrics.resources`;
+   - `maintenanceAdmin.enabled`, `hostname`, `port` and `externalDnsTarget`.
+4. Add:
 
 ```yaml
 karma:
@@ -425,14 +492,23 @@ victoriaLogs:
     enabled: true
 ```
 
-- `tlsSecretName` keeps its default, `letsencrypt-greenllama-tech-tls`.
+- `tlsSecretName` keeps production's value, whose certificate the check after 2.2 showed. Maintenance Admin keeps the chart's default TLS Secret, as today.
+- Maintenance Admin already signs in through `google-mfa` on production. From 3.0 it takes the user from that sign-in, with no second password.
+- `victoriaMetrics.resources` keeps production's limits (1 CPU, 1Gi). Its memory request rises from 64Mi to 3.0's default 256Mi, and VictoriaMetrics restarts once.
 - external-dns publishes the three new names within a few minutes, as for every route under greenllama.tech.
 
 Back-out: Rollback to the 2.6.1 revision, then uninstall the agent.
 
 ### 2.4 Check it works
 
-As in step 1.4, at `https://alerts.greenllama.tech`, `https://logs.greenllama.tech` and `https://logs-audit.greenllama.tech`.
+As in step 1.4, at `https://alerts.greenllama.tech`, `https://logs.greenllama.tech` and `https://logs-audit.greenllama.tech`. Also:
+- Only the agent scrapes DirectPV now. Prometheus still has its volume series (prints a count above 0):
+
+  ```bash
+  kubectl get --raw '/api/v1/namespaces/cattle-monitoring-system/services/http:rancher-monitoring-prometheus:9090/proxy/api/v1/query?query=count(directpv_stats_bytes_used)' --request-timeout=20s
+  ```
+
+- In Karma, Silences: 2.6.1 left the silence of a deleted maintenance window running to its end time. Expire any silence whose window is gone.
 
 ## 3. After a day of normal email on each cluster
 

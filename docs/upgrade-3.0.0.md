@@ -72,7 +72,7 @@ glerp-monitoring 3.0.0 **stops the upgrade** if any moved or renamed setting is 
 | 2.x value (glerp-monitoring) | 3.0.0 |
 |---|---|
 | `alerts.longhornNode*`, `alerts.longhornVolumeDegradedFor`, `alerts.directpvDriveWarningPct`, `alerts.nodeFilesystem*` | agent, same names |
-| `longhorn.*`, `directpv.*` | agent, same names. `directpv.podSelectorKey` and `podSelectorValue` (2.6) are no longer used. |
+| `longhorn.*`, `directpv.*` | agent, same names. `directpv.podSelectorKey` and `podSelectorValue` (2.6) are no longer used. `directpv.enabled` is false by default in the agent (true in 2.x): set it to true on clusters with DirectPV (dev, production), or DirectPV stops being scraped. |
 | `emailDigest.*` | agent, same names (`schedule`, `heartbeatDay`, ages, `velero`, `rancherBackup`) |
 | `healthchecks.enabled`, `healthchecks.pingEvery` | agent. `healthchecks.pingUrlSecret` is gone: the URL is in Vault (`healthchecks`, property `url`). |
 | `harvester.*` | agent |
