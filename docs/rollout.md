@@ -505,6 +505,15 @@ victoriaLogs:
 
 Back-out: Rollback to the 2.6.1 revision, then uninstall the agent.
 
+Done 2026-12-26, about 01:10 UTC (revision 29):
+- Only the agent's routing is loaded.
+- Maintenance Admin's Grafana token is synced in both namespaces.
+- Both log volumes are Bound on `longhorn-crypto-mariadb-rwo`.
+- All five routes have class `traefik`.
+- 28 DirectPV series come from the agent.
+
+`tlsSecretName` and `victoriaMetrics.resources` dropped out of the saved values. Their values equal 3.0's defaults (`letsencrypt-greenllama-tech-tls`; 1 CPU and 1Gi), so Rancher no longer stores them, and nothing changed.
+
 ### 2.4 Check it works
 
 As in step 1.4, at `https://alerts.greenllama.tech`, `https://logs.greenllama.tech` and `https://logs-audit.greenllama.tech`. Also:
