@@ -755,6 +755,8 @@ kubectl -n cattle-monitoring-system get pushsecret -o custom-columns=NAME:.metad
 
 Dev, 2026-12-26: 9 emails and 2 Telegram messages in three days, none failed; no daily digest that day, because nothing was open. Alertmanager mounts only the operator's Secrets, the agent's AlertmanagerConfig is the only one, and no pod or CronJob in either monitoring namespace refers to the hand-made Secrets. The two receiver ExternalSecrets show `SecretSynced`, and both import PushSecrets are `Synced` with deletion `None` and update `IfNotExists`.
 
+Dev done 2026-12-26, 18:22 UTC (agent revision 13): the saved values lost only the two import lines, the PushSecrets are gone, both hand-made Secrets and the 2.x Grafana service account are deleted. Afterwards the receiver ExternalSecrets still synced and Alertmanager listed only the agent's three receivers. Its configuration didn't change (last reload the day before, successful), the operator logged no errors, and in the next half hour 102 alerts arrived from Prometheus with no errors and no failed sends.
+
 On each cluster:
 1. In the agent's values, set `alertmanager.importExisting.smtp.enabled: false` and `alertmanager.importExisting.telegram.enabled: false`. The receiver Secrets keep coming from Vault. False is the default, so `saved glerp-monitoring-agent` then shows no `importExisting` lines, and `kubectl -n cattle-monitoring-system get pushsecret --request-timeout=10s` prints `No resources found`.
 2. Delete the hand-made Secrets:
