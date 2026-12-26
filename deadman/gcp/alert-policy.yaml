@@ -1,4 +1,4 @@
-# One alert policy per cluster (docs/dead-man-switch.md, step 9). @CLUSTER@ and @CHANNELS@ are
+# One alert policy per cluster; production only for now (docs/dead-man-switch.md, step 9). @CLUSTER@ and @CHANNELS@ are
 # filled in when it is created:
 #   sed -e "s|@CLUSTER@|$C|g" -e "s|@CHANNELS@|$CH|g" alert-policy.yaml > /tmp/policy-$C.yaml
 #   gcloud monitoring policies create --policy-from-file=/tmp/policy-$C.yaml
@@ -39,13 +39,14 @@ documentation:
 
     **First checks**
 
-    1. **Did the other cluster alert too?** Both at once: the site's internet, power or
-       Harvester (both clusters run there), or Google itself (status.cloud.google.com).
-    2. **Open @CLUSTER@'s Karma** (dev: alerts.dev.greenllama.tech:10443, production:
-       alerts.greenllama.tech). It won't open: the cluster or its ingress is down.
-       It opens: check Alertmanager and email (runbook, "When the alert comes").
-    3. **Planned work on @CLUSTER@?** Snooze this policy for the length of the work
-       (Monitoring → Alerting → Snooze).
+    1. **Is the site up?** From your phone, off the office network: do production's Karma
+       (alerts.greenllama.tech) and a client site open? Neither: the site's internet, power
+       or Harvester is down, or production is (the other clusters likely too). Also check
+       status.cloud.google.com: a Google problem can raise a false alarm.
+    2. **Both open?** Production is up but its pings aren't arriving: check Alertmanager and
+       email (runbook, "When the alert comes").
+    3. **Planned work on production or the site?** Snooze this policy for the length of the
+       work (Monitoring → Alerting → Snooze).
 
     An email saying the incident is **closed** means the pings are back.
 

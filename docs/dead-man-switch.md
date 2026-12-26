@@ -1,10 +1,12 @@
 # Dead-man switch (Google Cloud Monitoring)
 
-**Status: proposed, not set up yet.** Change task bphku5dpg9 in PROJ-0034 needs the owner's approval first. The code is in [`deadman/`](../deadman/). The chart side is `deadManSwitch` in glerp-monitoring-agent (from 1.0.0-rc.11).
+**Status: approved, not set up yet** (change task bphku5dpg9 in PROJ-0034). The code is in [`deadman/`](../deadman/). The chart side is `deadManSwitch` in glerp-monitoring-agent (from 1.0.0-rc.11, published as a pre-release).
+
+**Production only.** Only production carries client SLAs. Dev, the Rancher management cluster and Harvester share production's site: the same internet, power and Harvester hosts. So production's pings stopping also covers a site-wide failure, and one switch is enough. A failure inside one of the other clusters alone is left to that cluster's own alerting. The service is built for several clusters, so one can be added later in four steps ([Add a cluster](#add-a-cluster)).
 
 Every alert a cluster sends goes out through that cluster's own Prometheus, Alertmanager and internet connection. If any of those stop, its alerts stop too, and nothing tells you. The dashboards' internet check can't help here: it looks from the cluster out to the internet, so when the site's internet is down, the alert about it can't get out either.
 
-The dead-man switch turns this around. Each cluster tells Google "I'm alive" every 5 minutes. Google is outside the site, so when the messages stop, it sends the alert itself, whatever broke.
+The dead-man switch turns this around. Production tells Google "I'm alive" every 5 minutes. Google is outside the site, so when the messages stop, it sends the alert itself, whatever broke.
 
 ## Contents
 
@@ -23,7 +25,7 @@ The dead-man switch turns this around. Each cluster tells Google "I'm alive" eve
 ## How it works
 
 ```
- each cluster (dev, production; later the management cluster, Harvester)
+ production (another cluster could be added the same way)
  ┌──────────────────────────────────────────────────────────────┐
  │ Prometheus: DeadManSwitch alert, always firing               │
  │      │       (stops if every email in the last 30 min failed)│
@@ -41,14 +43,12 @@ The dead-man switch turns this around. Each cluster tells Google "I'm alive" eve
    Alert policy per cluster: no ping for 15 minutes → email (and the Google Cloud app)
 ```
 
-What a Google alert can mean, for that one cluster:
+What a Google alert can mean:
 - Prometheus is down, or stopped evaluating rules.
 - Alertmanager is down.
-- The cluster is down, or the site's power or internet is.
-- Every email the cluster tried in the last 30 minutes failed. Email carries every other alert, so the switch stops on purpose: broken email then reaches you through Google.
+- Production is down, or the site's power, internet or Harvester is. Dev and the other clusters are then most likely down too.
+- Every email production tried in the last 30 minutes failed. Email carries every other alert, so the switch stops on purpose: broken email then reaches you through Google.
 - The token doesn't match (after a rotation).
-
-**Both clusters at once** usually means the site (internet, power, Harvester: both clusters run there), or Google itself.
 
 The pieces:
 - **The alert rule** is `DeadManSwitch` in glerp-monitoring-agent (`templates/prometheusrule-deadman.yaml`). Karma hides it by default.
@@ -65,9 +65,9 @@ The repository is public, so the project ID, the service address and email addre
 | Google Cloud project | its own project, "GLerp dead-man switch" (not the Vertex AI project). Region us-central1. |
 | Receiver | Cloud Run service `glerp-deadman` |
 | Tokens (Google side) | Secret Manager secret `deadman-tokens`: one JSON object, cluster name → token. Managed only with [`deadman/gcp/tokens.py`](../deadman/gcp/tokens.py). |
-| Tokens (cluster side) | each cluster's Vault, `secret/glerp-monitoring/deadman`, properties `url` and `token`. ESO copies them into the Secret `glerp-deadman-ping` in `cattle-monitoring-system`. Clusters without Vault: that Secret, made by hand. |
+| Tokens (cluster side) | production's Vault, `secret/glerp-monitoring/deadman`, properties `url` and `token`. ESO copies them into the Secret `glerp-deadman-ping` in `cattle-monitoring-system`. Clusters without Vault: that Secret, made by hand. |
 | Metric | log-based metric `glerp_deadman_ping` (`logging.googleapis.com/user/glerp_deadman_ping`), label `cluster` |
-| Alert policies | "GLerp dead-man: \<cluster\> stopped checking in", one per cluster, severity Critical |
+| Alert policies | "GLerp dead-man: \<cluster\> stopped checking in", one per cluster (production only, for now), severity Critical |
 | Who gets the alert | notification channel "GLerp dead-man email" (a Google Group, so people are added in the group, not in Google Cloud), plus each person's Google Cloud app |
 | Chart settings | glerp-monitoring-agent `deadManSwitch.enabled`, `deadManSwitch.pingEvery` (5m) |
 | Code | [`deadman/`](../deadman/) in this repository |
@@ -76,24 +76,22 @@ In the console: **Monitoring → Alerting** shows the policies, open incidents a
 
 ## When the alert comes
 
-The email subject is `[GLerp dead-man] <cluster> has not checked in for 15 minutes`. Treat it as "this cluster's alerts may not be reaching us".
+The email subject is `[GLerp dead-man] prod-pec-cluster has not checked in for 15 minutes`. Treat it as "production's alerts may not be reaching us, and clients may be affected".
 
-**1. Did the other cluster alert too, within a few minutes?**
-- **Yes, both:** suspect the site first.
-  - From your phone (off the office network): does `alerts.greenllama.tech` open? Is the site's internet up?
-  - Check [status.cloud.google.com](https://status.cloud.google.com) for Cloud Run, Cloud Logging or Cloud Monitoring incidents.
-  - Check whether the service itself is refusing or failing. In Logs Explorer:
-    ```
-    resource.type="cloud_run_revision" AND resource.labels.service_name="glerp-deadman" AND severity>=WARNING
-    ```
-    A bad deploy shows here as `config` errors or refusals from both clusters. Roll back as in [Changing the receiver code](#changing-the-receiver-code).
-- **No, one cluster:** go on.
+**1. Is the site up?** From your phone, off the office network:
+- Does `alerts.greenllama.tech` (production's Karma) open? Does a client site, for example `greenllama.tech`, open?
+- **Neither opens:** the site's internet, power or Harvester is down, or production is. Every cluster is most likely affected. Start with the site's internet and the Harvester hosts, then Rancher and production's nodes.
+- **Both open:** production is up, but its pings aren't arriving. Go on.
 
-**2. Does that cluster's Karma open?** (dev: `alerts.dev.greenllama.tech:10443`; production: `alerts.greenllama.tech`)
-- **No:** the cluster, its ingress, or the site is down. Start with Rancher and the cluster's nodes.
-- **Yes:** the cluster is up, but its pings aren't arriving. Go on.
+Also check [status.cloud.google.com](https://status.cloud.google.com) for Cloud Run, Cloud Logging or Cloud Monitoring incidents. A problem there can raise a false alarm.
 
-**3. Is `DeadManSwitch` firing?** In Rancher → the cluster → Monitoring → Prometheus Graph:
+**2. Is the service itself refusing or failing?** In Logs Explorer:
+```
+resource.type="cloud_run_revision" AND resource.labels.service_name="glerp-deadman" AND severity>=WARNING
+```
+A bad deploy shows here as `config` errors, or as refusals of every ping. Roll back as in [Changing the receiver code](#changing-the-receiver-code). Nothing there: go on.
+
+**3. Is `DeadManSwitch` firing?** In Rancher → production → Monitoring → Prometheus Graph:
 ```
 ALERTS{alertname="DeadManSwitch", alertstate="firing"}
 ```
@@ -119,7 +117,7 @@ kubectl -n cattle-monitoring-system get externalsecret glerp-deadman-ping --requ
   ```
   resource.type="cloud_run_revision" AND resource.labels.service_name="glerp-deadman" AND jsonPayload.event="rejected"
   ```
-  - `reason: wrong or missing token`: the cluster's token doesn't match Google's (often after a rotation). Put the current token in Vault and force-sync ESO ([step 7](#7-put-the-url-and-token-in-each-clusters-vault)). If it's lost, rotate it (`tokens.py add <cluster>`).
+  - `reason: wrong or missing token`: the cluster's token doesn't match Google's (often after a rotation). Put the current token in Vault and force-sync ESO ([step 7](#7-put-the-url-and-token-in-the-clusters-vault)). If it's lost, rotate it (`tokens.py add <cluster>`).
   - `reason: unknown cluster`: the URL names a cluster Google has no token for. Run `python3 tokens.py list`, and compare it with the URL in Vault.
 - **Timeouts, "no such host", connection refused:** the cluster can't reach Google. Check whether Alertmanager can reach the service at all. A `404 Not Found` answer here is good: it means Google answered.
   ```bash
@@ -138,7 +136,7 @@ If pings arrive but the alert stays open, the metric or the policy has been chan
 
 ## Silencing it
 
-**Planned work on a cluster** (an upgrade, a restart, Harvester maintenance): snooze that cluster's policy in Google, for the length of the work. Snooze both policies for site-wide work.
+**Planned work on production or the site** (a production upgrade or restart, Harvester maintenance, work on the site's internet): snooze production's policy in Google, for the length of the work. Work on dev or the management cluster alone needs no snooze.
 
 In the console: **Monitoring → Alerting → Snoozes → Create snooze**. Pick the policy ("GLerp dead-man: \<cluster\> …"), set the start and end times, and name it after the change task.
 
@@ -236,17 +234,16 @@ gcloud logging metrics create glerp_deadman_ping --config-from-file=gcp/log-metr
 ```
 It counts only pings that arrive after it exists, so make it before the first ping.
 
-### 6. A token for each cluster
+### 6. A token for production
 
 ```bash
-python3 gcp/tokens.py add devl-pec-cluster
 python3 gcp/tokens.py add prod-pec-cluster
 ```
-Each prints that cluster's ping URL and token once, for step 7. Leave them on screen until then, and clear the screen afterwards (`clear`). The tokens stay in Secret Manager, so `tokens.py` can always make a new one. It never shows an old one again.
+It prints production's ping URL and token once, for step 7. Leave them on screen until then, and clear the screen afterwards (`clear`). The tokens stay in Secret Manager, so `tokens.py` can always make a new one. It never shows an old one again.
 
-### 7. Put the URL and token in each cluster's Vault
+### 7. Put the URL and token in the cluster's Vault
 
-On the machine where you use that cluster's Vault, as for the other alerting secrets. The URL is typed in, and the token is read at a hidden prompt and passed without a newline:
+On the machine where you use production's Vault, as for the other alerting secrets. The URL is typed in, and the token is read at a hidden prompt and passed without a newline:
 ```bash
 read -r -p 'URL: ' U; read -rs -p 'Token: ' T; echo
 printf %s "$T" | vault kv put secret/glerp-monitoring/deadman url="$U" token=-; unset U T
@@ -257,34 +254,33 @@ read -r -p 'URL: ' U; read -rs -p 'Token: ' T; echo
 kubectl -n cattle-monitoring-system create secret generic glerp-deadman-ping --from-literal=url="$U" --from-file=token=<(printf %s "$T"); unset U T
 ```
 
-### 8. Turn it on in each cluster
+### 8. Turn it on in production
 
-In Rancher → the cluster → Apps → glerp-monitoring-agent → Edit YAML, set `deadManSwitch.enabled: true` (agent 1.0.0-rc.11 or later). Dev first, then production. Then, on the cluster:
+In Rancher → production → Apps → glerp-monitoring-agent → Edit YAML: upgrade to 1.0.0-rc.11 or later and set `deadManSwitch.enabled: true`. Dev gets the same chart versions with the switch left off (the default). Then, on production:
 ```bash
 kubectl -n cattle-monitoring-system get externalsecret glerp-deadman-ping --request-timeout=10s       # SecretSynced
 kubectl -n cattle-monitoring-system get alertmanagerconfig --request-timeout=10s | grep deadman
 ```
-Within about 5 minutes, Logs Explorer shows that cluster's pings (the query in [When the alert comes](#when-the-alert-comes), step 5).
+Within about 5 minutes, Logs Explorer shows production's pings (the query in [When the alert comes](#when-the-alert-comes), step 5).
 
-### 9. Who gets the alert, and the alert policies
+### 9. Who gets the alert, and the alert policy
 
 The email channel. Use a Google Group of the team, not a person:
 ```bash
 gcloud beta monitoring channels create --display-name="GLerp dead-man email" --type=email \
   --channel-labels=email_address=<team group address>
 ```
-Then one policy per cluster, sent to that channel:
+Then production's policy, sent to that channel:
 ```bash
 CH=$(gcloud beta monitoring channels list --filter='displayName="GLerp dead-man email"' --format='value(name)')
-for C in devl-pec-cluster prod-pec-cluster; do
-  sed -e "s|@CLUSTER@|$C|g" -e "s|@CHANNELS@|$CH|g" gcp/alert-policy.yaml > /tmp/policy-$C.yaml
-  gcloud monitoring policies create --policy-from-file=/tmp/policy-$C.yaml
-done
+C=prod-pec-cluster
+sed -e "s|@CLUSTER@|$C|g" -e "s|@CHANNELS@|$CH|g" gcp/alert-policy.yaml > /tmp/policy-$C.yaml
+gcloud monitoring policies create --policy-from-file=/tmp/policy-$C.yaml
 ```
 
 Also add a push to each team member's phone. A push still arrives when email is the thing that's down:
 1. Install the **Google Cloud** app, sign in, and allow its notifications. The phone then appears as a channel under **Monitoring → Alerting → Edit notification channels → Mobile Devices**.
-2. Add it to both policies: Monitoring → Alerting → the policy → Edit → Notifications.
+2. Add it to the policy: Monitoring → Alerting → the policy → Edit → Notifications.
 
 SMS is also possible there, if wanted.
 
@@ -302,10 +298,10 @@ Then do [Testing it](#testing-it), and record the result in the change task.
 
 ## Testing it
 
-Once per cluster after setup, and after any change to the receiver, the metric or the policies:
+On production after setup, and after any change to the receiver, the metric or the policies:
 
-1. In that cluster's Karma, clear the `alertname!=DeadManSwitch` filter, then silence `DeadManSwitch` for 30 minutes, with the comment "dead-man test".
-2. Within about 20 minutes, the Google alert email arrives (and the phone push): `[GLerp dead-man] <cluster> has not checked in for 15 minutes`. The other cluster's policy stays quiet.
+1. In production's Karma (`alerts.greenllama.tech`), clear the `alertname!=DeadManSwitch` filter, then silence `DeadManSwitch` for 30 minutes, with the comment "dead-man test".
+2. Within about 20 minutes, the Google alert email arrives (and the phone push): `[GLerp dead-man] prod-pec-cluster has not checked in for 15 minutes`.
 3. Delete the silence. Within about 10 minutes, the "closed" email arrives.
 
 For a quick check of the Google side alone, `python3 gcp/tokens.py ping <cluster>` sends one ping as that cluster: `204 (accepted)`.
@@ -316,9 +312,9 @@ Every change in the Google project is an infrastructure change: give it a PROJ-0
 
 ### Add a cluster
 
-For example, the Rancher management cluster or Harvester, once their alerting is set up:
+For example dev, if the GLerp AI services it runs for production sites come under an SLA:
 1. `python3 gcp/tokens.py add <cluster.name>`, which deploys a new revision with the new token.
-2. [Step 7](#7-put-the-url-and-token-in-each-clusters-vault) for that cluster, and `deadManSwitch.enabled: true` in its agent.
+2. [Step 7](#7-put-the-url-and-token-in-the-clusters-vault) for that cluster, and `deadManSwitch.enabled: true` in its agent.
 3. Its policy: the loop in [step 9](#9-who-gets-the-alert-and-the-alert-policies), with that one cluster name. Then add the phone channels to it, as in step 9.
 4. [Test it](#testing-it).
 
@@ -327,7 +323,7 @@ For example, the Rancher management cluster or Harvester, once their alerting is
 If a token may have leaked, or once a year (the SOC 2 key-rotation check):
 1. Snooze that cluster's policy for 2 hours: until the cluster has the new token, its pings are refused.
 2. `python3 gcp/tokens.py add <cluster>`. The old token stops working as soon as the new revision serves, about a minute.
-3. [Step 7](#7-put-the-url-and-token-in-each-clusters-vault) with the new token, then force ESO to read it:
+3. [Step 7](#7-put-the-url-and-token-in-the-clusters-vault) with the new token, then force ESO to read it:
    ```bash
    kubectl -n cattle-monitoring-system annotate externalsecret glerp-deadman-ping force-sync="$(date +%s)" --overwrite --request-timeout=10s
    ```
@@ -346,7 +342,7 @@ Change and test it in [`deadman/`](../deadman/) (`python3 -m unittest -v`), comm
 cd ~/k8-glerp-monitoring && git pull && cd deadman
 gcloud run deploy glerp-deadman --source . --region=us-central1
 ```
-The other settings carry over from the first deploy. Then run `tokens.py ping` for each cluster. To go back to the previous revision:
+The other settings carry over from the first deploy. Then run `tokens.py ping prod-pec-cluster`. To go back to the previous revision:
 ```bash
 gcloud run revisions list --service=glerp-deadman --region=us-central1
 gcloud run services update-traffic glerp-deadman --region=us-central1 --to-revisions=<previous revision>=100
@@ -356,20 +352,20 @@ gcloud run services update-traffic glerp-deadman --region=us-central1 --to-revis
 
 | Part | Use | Cost |
 |---|---|---|
-| Cloud Run | about 17,000 requests a month (12 an hour per cluster) | within the free tier |
+| Cloud Run | about 8,600 requests a month (12 an hour) | within the free tier |
 | Cloud Logging | a few MB a month | within the free tier (50 GiB a month) |
 | Secret Manager | one secret, a few versions | within the free tier |
 | Cloud Build, Artifact Registry | one build per deploy; one small image | within the free tiers, or cents |
-| Cloud Monitoring alert policies | one condition per cluster | free now. From no sooner than 1 September 2027: about $0.35 a month per condition, plus a negligible amount for data read. |
+| Cloud Monitoring alert policies | one condition (production) | free now. From no sooner than 1 September 2027: about $0.35 a month per condition, plus a negligible amount for data read. |
 
-So about nothing today, and about $1 a month from late 2027 with dev and production. A budget alert of $5 on the project (Billing → Budgets & alerts) catches surprises.
+So about nothing today, and about $0.35 a month from late 2027. A budget alert of $5 on the project (Billing → Budgets & alerts) catches surprises.
 
 ## Security and SOC 2
 
 - **Vendor:** Google Cloud is already an approved vendor (Vertex AI, through Workload Identity Federation). No new vendor; healthchecks.io was considered and not used (a one-person service). The SOC 2 records are kept by the SOC 2 owner; this document is the technical description.
 - **No client data:** a ping carries Alertmanager's standard JSON for the `DeadManSwitch` alert (its labels: alert name, cluster name, severity). The receiver reads and discards it. Only the cluster name is logged.
 - **A public address, on purpose:** Alertmanager can't present a Google identity. So the service is open to the internet, and each cluster proves itself with its own 256-bit token. The token is sent in a header, compared in constant time, and never logged. Everything else gets 404. At most 2 instances run, so junk traffic costs nothing noticeable.
-- **Tokens at rest:** Secret Manager (Google-encrypted), each cluster's Vault, and the Kubernetes Secret ESO makes. Each cluster's token works only for that cluster's name. The token in Vault and the one in Secret Manager are the only copies. Rotate with `tokens.py`.
+- **Tokens at rest:** Secret Manager (Google-encrypted), production's Vault, and the Kubernetes Secret ESO makes. Each cluster's token works only for that cluster's name. The token in Vault and the one in Secret Manager are the only copies. Rotate with `tokens.py`.
 - **Least privilege:** the service account can read only the token secret. The team's Group can't read tokens or deploy.
 - **Audit:** Admin Activity audit logs, kept 400 days ([above](#who-can-see-and-change-it)). Changes also go through PROJ-0034.
 - **Runtime patching:** Google applies security patches to the service's base image automatically (`--automatic-updates`).
@@ -377,6 +373,6 @@ So about nothing today, and about $1 a month from late 2027 with dev and product
 ## Limits
 
 - **Up to about 20–25 minutes** from the failure to the email: 15 minutes of no pings, plus Google's 5-minute counting window and alert delay. That fits a safety net. Fast outage alerts still come from the cluster's own alerting while it works.
-- **A policy watches only after that cluster's first ping.** Google's absence check needs data to have existed. A cluster that never pings after setup raises nothing, so [test](#testing-it) each cluster after setup.
-- **A Google outage** of Cloud Run, Logging or Monitoring can cause a false alarm (both clusters) or a missed one. That's rare, and status.cloud.google.com shows it.
-- **It watches only clusters that ping.** Until the management cluster and Harvester have their own alerting and a token, nothing here covers them.
+- **A policy watches only after that cluster's first ping.** Google's absence check needs data to have existed. A cluster that never pings after setup raises nothing, so [test](#testing-it) after setup.
+- **A Google outage** of Cloud Run, Logging or Monitoring can cause a false alarm or a missed one. That's rare, and status.cloud.google.com shows it.
+- **It watches production only.** A failure inside dev, the management cluster or Harvester alone (its Alertmanager down, say, with the site fine) raises nothing here. Each has its own alerting, and dev also sends the weekly "alerting works" email. Note that the GLerp AI services production sites call run on dev: if they come under an SLA, add dev ([Add a cluster](#add-a-cluster)).

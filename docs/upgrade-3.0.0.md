@@ -26,7 +26,7 @@ rc.1 sent every cluster's alerts and logs to production through a third chart, g
 
   With the dead-man switch turned on, a second, small AlertmanagerConfig pings Google Cloud Monitoring for this cluster ([dead-man-switch.md](dead-man-switch.md)).
 - Karma on each cluster reads that cluster's Alertmanager. Dev: `alerts.dev.greenllama.tech:10443`; production: `alerts.greenllama.tech`.
-- If a cluster's alerting stops, its pings to Google stop and Google Cloud Monitoring tells the team. Nothing on another cluster depends on it.
+- If production's alerting stops, or the site goes down, its pings to Google stop and Google Cloud Monitoring tells the team. Other clusters can be added; production is the only one with SLAs ([dead-man-switch.md](dead-man-switch.md)).
 - Alerts without `alert_type` (Watchdog, Rancher's built-in alerts) aren't emailed, as in 2.x. Karma shows them.
 
 ## Logs in 3.0
