@@ -617,8 +617,14 @@ On each cluster, dev first:
 
 Checks:
 - Both policies exist (also listed: `glerp-monitoring-maintenance-admin`): `kubectl -n glerp-monitoring get networkpolicy --request-timeout=10s`.
-- Vector still delivers: in the log search page, `_time:5m * | stats by (host) count()` lists all 7 nodes.
-- The log alerts still query their store (prints 0): `kubectl -n glerp-monitoring logs deploy/glerp-monitoring-vmalert-logs --since=10m --request-timeout=10s | grep -c -i -E 'error|fail'`.
+- Vector still delivers: in the log search page, `_time:5m * | stats by (host) count() lines, max(_time) last` lists all 7 nodes, each with a time in the last minute.
+- The audit store too, through its own search page: run `sudo true` on any node, then search for `_time:5m program:sudo`. The line appears within about 20 seconds. On a quiet night the audit store gets nothing at all: it only receives sign-ins, sudo and su.
+- The log alerts still query their store. vmalert logs nothing when its queries succeed, so ask it for each rule's last result instead; it prints `3 "health":"ok"` and `3 "lastError":""`:
+
+  ```bash
+  kubectl get --raw /api/v1/namespaces/glerp-monitoring/services/glerp-monitoring-vmalert-logs:8880/proxy/api/v1/rules --request-timeout=10s | grep -o -E '"(health|lastError)":"[^"]*"' | sort | uniq -c
+  ```
+
 - A site's pod is refused, which is the point of the change. Use Green Llama's own site, not a client's: `glfam` on dev, `greenllama` on production. It prints a timeout error; before rc.7 it printed nothing:
 
   ```bash
@@ -630,6 +636,14 @@ Checks:
 After rc.7, the Kubernetes API proxy query in steps 1.7 and 2.5 no longer reaches the stores. Use port-forward instead ([logging.md](logging.md#the-log-search-page)).
 
 Back-out: upgrade back to 3.0.0-rc.6, values unchanged, or set `victoriaLogs.networkPolicy.enabled: false`.
+
+Dev done 2026-12-26, about 12:32 UTC (revision 54):
+- Chart 3.0.0-rc.7. The only change in the saved values is the `extraNamespaces` line, and the two policies are listed with Maintenance Admin's.
+- glfam's pod timed out, as intended.
+- At 12:38 every node's newest line was seconds old. No Vector pod logged a delivery error in the hour, and nothing restarted.
+- The three log-alert rules last ran at 12:36 and 12:37, healthy, with no error.
+- The audit store got no new lines after 03:44 because nobody signed in or used sudo. Its policy matches the general store's, and a query from the test namespace reached it.
+- Nobody has opened the search pages since. Traefik reaches Maintenance Admin through the same kind of policy and has served its pages since 2026-12-25.
 
 ## 3. After a day of normal email on each cluster
 
