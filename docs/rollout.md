@@ -578,6 +578,25 @@ Done 2026-12-26, a minute after dev, at 03:07 to 03:09 UTC:
 - No Vector pod had logged an unhealthy or probation message.
 - `saved`: agent revision 4 (1.0.0-rc.10) and glerp-monitoring revision 30 (3.0.0-rc.5), the same values as before, no `null`.
 
+### 2.6 Upgrade dev, then production, to glerp-monitoring rc.6
+
+Two follow-ups the owner approved on 2026-12-26. Neither needs a values change.
+- Karma hides AlertingWorks when it opens (`karma.defaultFilters`). It fires all the time on purpose, as the agent's weekly heartbeat email. Removing the filter in Karma's search bar shows it.
+- blackbox-exporter's CPU limit rises from 100m to 500m. At 100m, production's exporter was throttled in 28.8 % of CPU periods, which stretched probe times and raised Rancher's CPUThrottlingHigh.
+
+On each cluster, dev first:
+1. Rancher: Apps, Installed Apps, `glerp-monitoring`, Upgrade, version `3.0.0-rc.6`, values unchanged. Karma and blackbox-exporter restart.
+2. `saved glerp-monitoring`: chart 3.0.0-rc.6, the same values as before, no `null`.
+
+Checks:
+- Karma opens without AlertingWorks, and its filter bar shows `alertname!=AlertingWorks`.
+- The new limit (prints 500m): `kubectl -n glerp-monitoring get deploy glerp-monitoring-blackbox-exporter --request-timeout=10s -o jsonpath='{.spec.template.spec.containers[0].resources.limits.cpu}'`.
+- The probes still answer (prints a count above 0): `kubectl get --raw '/api/v1/namespaces/cattle-monitoring-system/services/http:rancher-monitoring-prometheus:9090/proxy/api/v1/query?query=count(probe_success)' --request-timeout=20s`.
+
+Back-out: upgrade back to 3.0.0-rc.5, values unchanged.
+
+Also on dev, owner-approved the same day: delete the IngressRoute `glerp-sec-audit-report-server` in traefik-system. It was left behind by the decommissioned glerp-sec-audit chart. Its Service no longer exists, so Traefik ignored the route but logged an error about it 6,400 times an hour.
+
 ## 3. After a day of normal email on each cluster
 
 On each cluster:

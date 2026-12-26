@@ -182,10 +182,13 @@ karma:
     - {name: google-mfa, namespace: traefik-system}
   authHeader: X-Forwarded-User   # who made a silence; set by the sign-in middleware
   alertmanagerUrl: http://rancher-monitoring-alertmanager.cattle-monitoring-system.svc:9093
+  # Hidden on opening Karma; removing a filter in the search bar shows them again.
+  # AlertingWorks always fires, on purpose: it is the agent's weekly heartbeat email.
   defaultFilters:
     - "alertname!=Watchdog"
     - "alertname!=HealthchecksPing"
     - "alertname!=InfoInhibitor"
+    - "alertname!=AlertingWorks"
   resources:
     requests: {cpu: 10m, memory: 32Mi}
     limits: {memory: 128Mi}
@@ -426,12 +429,15 @@ blackbox-exporter:
     interval: 30s
     scrapeTimeout: 15s
 
+  # The probes run in short bursts. At a 100m limit, production's exporter was throttled in
+  # 28.8 % of CPU periods (2026-12-25), which stretches probe times and raised Rancher's
+  # CPUThrottlingHigh. Its average use is about 1 mCPU.
   resources:
     requests:
       cpu: 10m
       memory: 32Mi
     limits:
-      cpu: 100m
+      cpu: 500m
       memory: 64Mi
 
   securityContext:
