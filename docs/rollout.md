@@ -707,7 +707,7 @@ Dev done 2026-12-26, 16:43 UTC (revision 55):
 - From the Alert Management test namespace, Alertmanager, Karma and the Pushgateway time out. Prometheus and the log store, which these policies don't cover, answer.
 - In the 50 minutes after the upgrade, Prometheus sent 167 alerts to Alertmanager and Alertmanager received 167, with no errors and nothing dropped. Prometheus still scrapes Alertmanager and the Pushgateway.
 - Karma logged only INFO lines and kept collecting from Alertmanager. The log-alert rules are healthy, with no send errors. Nothing restarted.
-- Karma through Traefik: nobody had opened it since the upgrade. The search pages work through a policy with the same Traefik selector (21 pages served after rc.7).
+- Karma opened through the Google sign-in at 17:53 UTC (owner), and Traefik served it.
 
 Before production (read-only). Run these before the upgrade: the Alertmanager query in 3 goes through the API proxy, which rc.8 closes. Each was tested on dev.
 
@@ -730,6 +730,10 @@ kubectl get ingressroute,ingress -A -o json --request-timeout=10s | grep -o -E '
 kubectl -n cattle-monitoring-system get networkpolicy --request-timeout=10s
 ```
 
+Production results, 2026-12-26 about 17:58 UTC, all as expected: one Alertmanager pod, Prometheus on the pod network, 3752 alerts sent and 3754 received in 24 h, the three open alerts all from production's own Prometheus, only kube-bench and ZAP pushing, no route to Alertmanager or the Pushgateway, and no policies in `cattle-monitoring-system`.
+
+Production may go straight from rc.6 to rc.8, which includes rc.7's store policies. What rc.7 was to prove first is already shown there: Maintenance Admin has run behind the same kind of Traefik-only policy since rc.4, and opened through Traefik on 2026-12-26. After a direct upgrade, run 2.7's checks too.
+
 ## 3. After a day of normal email on each cluster
 
 A day of normal email means the agent has been in for at least a day, its routes have delivered email (the install's test alert counts), and no send has failed. The daily digest isn't the test: with nothing open it sends nothing, as on dev on 2026-12-26. Prometheus counts the last 24 hours. The first command prints 0 (failed sends), the second the emails sent:
@@ -749,8 +753,10 @@ kubectl -n cattle-monitoring-system get externalsecret,pushsecret --request-time
 kubectl -n cattle-monitoring-system get pushsecret -o custom-columns=NAME:.metadata.name,DELETION:.spec.deletionPolicy,UPDATE:.spec.updatePolicy --request-timeout=10s
 ```
 
+Dev, 2026-12-26: 9 emails and 2 Telegram messages in three days, none failed; no daily digest that day, because nothing was open. Alertmanager mounts only the operator's Secrets, the agent's AlertmanagerConfig is the only one, and no pod or CronJob in either monitoring namespace refers to the hand-made Secrets. The two receiver ExternalSecrets show `SecretSynced`, and both import PushSecrets are `Synced` with deletion `None` and update `IfNotExists`.
+
 On each cluster:
-1. In the agent's values, set `alertmanager.importExisting.smtp.enabled: false` and `alertmanager.importExisting.telegram.enabled: false`. The receiver Secrets keep coming from Vault. False is the default, so `saved glerp-monitoring-agent` then shows no `importExisting` lines.
+1. In the agent's values, set `alertmanager.importExisting.smtp.enabled: false` and `alertmanager.importExisting.telegram.enabled: false`. The receiver Secrets keep coming from Vault. False is the default, so `saved glerp-monitoring-agent` then shows no `importExisting` lines, and `kubectl -n cattle-monitoring-system get pushsecret --request-timeout=10s` prints `No resources found`.
 2. Delete the hand-made Secrets:
 
    ```bash
