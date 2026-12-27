@@ -1,6 +1,6 @@
 # Dead-man switch (Google Cloud Monitoring)
 
-**Status: approved, not set up yet** (change task bphku5dpg9 in PROJ-0034). The code is in [`deadman/`](../deadman/). The chart side is `deadManSwitch` in glerp-monitoring-agent (from 1.0.0-rc.11, published as a pre-release).
+**Status: live on production since 2026-12-27** (change task bphku5dpg9 in PROJ-0034; end-to-end test passed that day: pings stopped by a Karma silence, `🔴 DOWN` in Telegram after about 20 minutes, `✅ UP` after the silence ended). The code is in [`deadman/`](../deadman/). The chart side is `deadManSwitch` in glerp-monitoring-agent (from 1.0.0-rc.11).
 
 **Production only.** Only production carries client SLAs. Dev, the Rancher management cluster and Harvester share production's site: the same internet, power and Harvester hosts. So production's pings stopping also covers a site-wide failure, and one switch is enough. A failure inside one of the other clusters alone is left to that cluster's own alerting. The service is built for several clusters, so one can be added later in four steps ([Add a cluster](#add-a-cluster)).
 
