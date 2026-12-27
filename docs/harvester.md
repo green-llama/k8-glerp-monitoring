@@ -53,7 +53,7 @@ q 'count%20by%20(alertname%2Cseverity)(ALERTS%7Balertstate%3D%22firing%22%7D)'
 
 ## 1. Alerts
 
-A Change Management task of its own, once decided. glerp-monitoring-agent is not installed on Harvester with Helm, because Harvester is an appliance. Its templates are rendered and applied with kubectl.
+Change Management task 6qk9bgpv4v. glerp-monitoring-agent is installed through Harvester's Apps from the green-llama chart repository (added 2026-12-27), like on the other clusters, so upgrades go through the UI and nothing is re-rendered by hand.
 
 **What it adds**
 
@@ -82,22 +82,21 @@ The daily email checks are left out (`emailDigest.enabled=false`): they are abou
    vault kv get -field=password secret/glerp-monitoring/smtp | $K create secret generic glerp-alerting-smtp --from-file=password=/dev/stdin
    vault kv get -field=bot_token secret/glerp-monitoring/telegram | $K create secret generic glerp-alerting-telegram --from-file=bot_token=/dev/stdin
    ```
-2. **Render and review:**
-   ```bash
-   helm repo update green-llama
-   helm template glerp-monitoring-agent green-llama/glerp-monitoring-agent --version <1.0.x> \
-     --set cluster.name=harvester --set namespace=cattle-monitoring-system --set eso.enabled=false \
-     --set harvester.enabled=true \
-     --set emailDigest.enabled=false --set longhorn.enabled=false \
-     --set alerts.longhornVolumeDegradedFor=2h \
-     --set alerts.longhornNodeWarningPct=90 --set alerts.longhornNodeCriticalPct=95 \
-     --set alertmanager.email.smarthost=<as production> --set alertmanager.email.from=<as production> \
-     --set alertmanager.email.to=<as production> --set alertmanager.email.authUsername=<as production> \
-     --set alertmanager.telegram.enabled=true --set alertmanager.telegram.chatId=<as production> \
-     --set glerpIssue.baseUrl=https://greenllama.tech > harvester-agent.yaml
-   sed -i 's#app.kubernetes.io/managed-by: Helm#app.kubernetes.io/managed-by: manual#' harvester-agent.yaml
+2. **Install** through Apps: chart `glerp-monitoring-agent` (newest 1.0.0 release candidate until the final), namespace `cattle-monitoring-system`, name `glerp-monitoring-agent`. Values, with the email settings and chat ID the same as production's agent:
+   ```yaml
+   cluster: {name: harvester}
+   namespace: cattle-monitoring-system
+   eso: {enabled: false}
+   harvester: {enabled: true}
+   emailDigest: {enabled: false}
+   longhorn: {enabled: false}
+   alerts: {longhornVolumeDegradedFor: 2h, longhornNodeWarningPct: 90, longhornNodeCriticalPct: 95}
+   alertmanager:
+     email: {smarthost: <as production>, from: <as production>, to: <as production>, authUsername: <as production>}
+     telegram: {enabled: true, chatId: <as production>}
+   glerpIssue: {baseUrl: https://greenllama.tech}
    ```
-   Four objects: one AlertmanagerConfig (the routes) and three PrometheusRules. `managed-by: manual`, because Helm doesn't own them. Then `kubectl diff -f harvester-agent.yaml`, and `kubectl apply -f harvester-agent.yaml`.
+   It adds one AlertmanagerConfig (the routes) and the PrometheusRules.
 3. **Add-on values** (Harvester UI: Advanced, Add-ons, rancher-monitoring, Edit YAML). Add these to what is there, keeping the rest:
    ```yaml
    alertmanager:
@@ -147,7 +146,7 @@ General host logs stay on Harvester. Which streams the add-on can collect depend
 
 A Harvester upgrade can reset an add-on's values. Afterwards check:
 - The `rancher-monitoring` add-on values still have the matcher strategy and `retentionSize`.
-- `kubectl -n cattle-monitoring-system get alertmanagerconfig,prometheusrule -l app.kubernetes.io/name=glerp-monitoring-agent` still lists the four objects, and the two receiver Secrets (SMTP, Telegram) are still there.
+- The `glerp-monitoring-agent` app is still installed (`kubectl -n cattle-monitoring-system get alertmanagerconfig,prometheusrule -l app.kubernetes.io/name=glerp-monitoring-agent`), and the two receiver Secrets (SMTP, Telegram) are still there.
 
 ## Not yet done
 
