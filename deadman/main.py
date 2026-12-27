@@ -21,7 +21,7 @@ Telegram: Cloud Monitoring's webhook channel calls
 when a dead-man incident opens or closes, and this sends a short message to the GLerp outage
 chat. DEADMAN_NOTIFY is a JSON object {"password", "telegram_bot_token", "telegram_chat_id"}
 from Secret Manager (gcp/notify.py writes it). Without it, or if it is invalid, /notify answers
-503 and pings still work; the alert email doesn't depend on this service.
+503 and pings still work.
 
 Standard library only. See docs/dead-man-switch.md.
 """

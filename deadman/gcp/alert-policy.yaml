@@ -2,7 +2,7 @@
 # filled in when it is created:
 #   sed -e "s|@CLUSTER@|$C|g" -e "s|@CHANNELS@|$CH|g" alert-policy.yaml > /tmp/policy-$C.yaml
 #   gcloud monitoring policies create --policy-from-file=/tmp/policy-$C.yaml
-# The documentation below is the body of the alert email and of the incident page.
+# The documentation below is shown on the incident page, which the Telegram message links to.
 displayName: "GLerp dead-man: @CLUSTER@ stopped checking in"
 severity: CRITICAL
 userLabels:
@@ -48,7 +48,6 @@ documentation:
     3. **Planned work on production or the site?** Snooze this policy for the length of the
        work (Monitoring → Alerting → Snooze).
 
-    An email saying the incident is **closed** (and ✅ UP in the Telegram chat) means the
-    pings are back.
+    When the incident closes (✅ UP in the Telegram chat), the pings are back.
 
     Runbook: https://github.com/green-llama/k8-glerp-monitoring/blob/main/docs/dead-man-switch.md
