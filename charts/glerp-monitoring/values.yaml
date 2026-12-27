@@ -349,12 +349,10 @@ customers: []
 # PriorityClass for scan jobs — preempted first under node pressure.
 scanPriorityClassName: "glerp-scan-low"
 
-# Report server hostname and ingress configuration.
-# SECURITY NOTE: The report server uses FileBrowser with --noauth (authentication is
-# handled at the Traefik layer via the googleMfaMiddleware). If you expose reportHostname
-# without an authenticating middleware in front of it, all security audit reports
-# (kube-bench, ZAP findings) will be publicly readable. Always configure an auth
-# middleware at the IngressRoute level before exposing to the internet.
+# Report server hostname and route. FileBrowser runs with no sign-in of its own (noauth), so
+# the route always carries reportServer.middlewares (the Google sign-in); the chart refuses
+# to render the route without one. Before 3.0.0-rc.12 the route had none, and the reports
+# were open to the internet.
 reportHostname: ""            # e.g. security.greenllama.tech
 reportPort: ""                # non-standard HTTPS port only (e.g. "10443" for dev); blank = 443
 externalDnsTarget: ""         # e.g. pec.greenllama.tech — triggers external-dns Cloudflare record
@@ -415,9 +413,28 @@ reports:
     schedule: "0 4 * * *"     # Daily at 04:00 UTC
 
 reportServer:
-  image: "filebrowser/filebrowser:v2"
+  # Pinned; v2.63.23 is the image dev ran on 2026-12-27 (same digest) and the one the
+  # permission test used.
+  image: "filebrowser/filebrowser:v2.63.23@sha256:a469ea076d4a1b4b1d86a41d130f2f536cd9da996a2b1fb39c0d7635f9d89b9a"
   imagePullPolicy: IfNotPresent
   replicas: 1
+  # The sign-in in front of the report pages (required when reportHostname is set).
+  middlewares:
+    - {name: google-mfa, namespace: traefik-system}
+  # The sign-in's callback path on the report host (traefik-forward-auth: /_oauth); the route
+  # sends it to the sign-in middleware. Add https://<reportHostname>[:port]/_oauth to the
+  # Google OAuth client's redirect URIs. "" to leave it out.
+  signInCallbackPath: /_oauth
+  # Who may reach the report server inside the cluster. Pods in this namespace (the kube-bench
+  # job uploads through the Service; ZAP and the cleanup job use the volume directly) and
+  # Traefik. Without it any pod, client sites included, could read and upload reports.
+  networkPolicy:
+    enabled: true
+    from:
+      - podSelector: {}      # this namespace
+      - namespaceSelector:
+          matchLabels:
+            kubernetes.io/metadata.name: traefik-system
   branding:
     name: "GLerp Security Reports"
     color: "#27B093"           # GL Mint Green

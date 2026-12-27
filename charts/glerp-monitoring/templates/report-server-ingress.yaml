@@ -1,4 +1,7 @@
 {{- if .Values.reportHostname }}
+{{- if not .Values.reportServer.middlewares }}
+{{- fail "reportServer.middlewares is empty: the report server has no sign-in of its own, so its route needs the sign-in middleware (e.g. google-mfa). Leave reportHostname empty to have no route." }}
+{{- end }}
 ---
 # IngressRoute in traefik-system so it can access letsencrypt-greenllama-tech-tls directly.
 # filebrowser handles the /security prefix internally via baseURL — no StripPrefix middleware needed.
@@ -19,8 +22,10 @@ spec:
   entryPoints:
     - {{ .Values.ingressEntrypoint }}
   routes:
-    - match: Host(`{{ .Values.reportHostname }}`) && PathPrefix(`/security`)
+    - match: Host(`{{ .Values.reportHostname }}`) && (PathPrefix(`/security`){{ with .Values.reportServer.signInCallbackPath }} || Path(`{{ . }}`){{ end }})
       kind: Rule
+      middlewares:
+        {{- toYaml .Values.reportServer.middlewares | nindent 8 }}
       services:
         - name: {{ include "glerp-monitoring.fullname" . }}-report-server
           namespace: {{ .Release.Namespace }}

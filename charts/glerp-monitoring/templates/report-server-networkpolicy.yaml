@@ -1,0 +1,23 @@
+{{- if .Values.reportServer.networkPolicy.enabled }}
+# The report server has no sign-in of its own. Only pods in this namespace (the scan jobs) and
+# Traefik (the route, behind the sign-in) may reach it.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "glerp-monitoring.fullname" . }}-report-server
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "glerp-monitoring.labels" . | nindent 4 }}
+    app.kubernetes.io/component: report-server
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "glerp-monitoring.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: report-server
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        {{- toYaml .Values.reportServer.networkPolicy.from | nindent 8 }}
+      ports:
+        - {protocol: TCP, port: 80}
+{{- end }}

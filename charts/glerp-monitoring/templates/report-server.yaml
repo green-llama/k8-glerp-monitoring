@@ -65,9 +65,11 @@ spec:
           volumeMounts:
             - name: fb-database
               mountPath: /db
-        # Step 3: create the admin user — noauth mode auto-logs in as this user;
-        # without any user in the database noauth returns 500 "resource does not exist".
-        # Password is irrelevant since authentication is disabled.
+        # Step 3: create the user that noauth mode signs everyone in as; without any user in
+        # the database noauth returns 500 "resource does not exist". The password is never used.
+        # Its permissions are only what the kube-bench upload needs (create, overwrite) and
+        # reading: no admin, delete, rename, share or command execution. The sign-in on the
+        # route and the NetworkPolicy decide who reaches it.
         # The reports PVC must be mounted here: filebrowser reads root=/reports from
         # the DB and calls os.MkdirAll(/reports) when adding a user. Without the mount,
         # /reports doesn't exist in the scratch container and uid 1000 can't create it.
@@ -81,7 +83,14 @@ spec:
             - "add"
             - "admin"
             - "noauth-disabled"
-            - "--perm.admin"
+            - "--perm.admin=false"
+            - "--perm.create=true"
+            - "--perm.modify=true"
+            - "--perm.download=true"
+            - "--perm.delete=false"
+            - "--perm.rename=false"
+            - "--perm.share=false"
+            - "--perm.execute=false"
           volumeMounts:
             - name: fb-database
               mountPath: /db

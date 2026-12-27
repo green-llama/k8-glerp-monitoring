@@ -9,11 +9,13 @@ description: >
   production. Alert rules and alert delivery are in glerp-monitoring-agent. New sites are found
   by labelling their Service.
 type: application
-version: 3.0.0-rc.11
-appVersion: "3.0.0-rc.11"
+version: 3.0.0-rc.12
+appVersion: "3.0.0-rc.12"
 annotations:
   artifacthub.io/prerelease: "true"
   artifacthub.io/changes: |
+    - kind: security
+      description: "The security report server's route now requires the sign-in (reportServer.middlewares, default google-mfa, plus its /_oauth callback); the chart refuses to render the route without one. Before, the route had no sign-in and the kube-bench and ZAP reports were open to the internet. A NetworkPolicy admits only this namespace and Traefik, and the user everyone is signed in as can only upload and read (no admin, delete, rename, share or execute). FileBrowser pinned to v2.63.23 by digest"
     - kind: changed
       description: "The weekly ZAP scan runs Sundays at 05:00 UTC (zapScan.schedule; was 02:00), out of the sites' daily backup window (02:00 UTC). On dev, two scans that ran during the backup timed out. The security dashboard shows the configured schedule instead of a fixed time"
     - kind: changed
