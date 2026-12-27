@@ -229,6 +229,13 @@ gcloud secrets add-iam-policy-binding deadman-tokens \
 
 ### 4. Deploy the receiver
 
+The build runs as the project's Compute Engine default account. New organizations give that account no roles, so the build fails with an empty build log (it can't even write its log). Give it the Cloud Run builder role first:
+```bash
+PN=$(gcloud projects describe $P --format='value(projectNumber)')
+gcloud projects add-iam-policy-binding $P --member="serviceAccount:$PN-compute@developer.gserviceaccount.com" \
+  --role=roles/run.builder --condition=None
+```
+Not the `glerp-deadman` account: that one runs the service and reads only its secrets. Then:
 ```bash
 gcloud run deploy glerp-deadman --source . --region=$R \
   --base-image=python313 --automatic-updates \
@@ -240,7 +247,7 @@ gcloud run deploy glerp-deadman --source . --region=$R \
 - Say yes when it offers to create an Artifact Registry repository: that's where the built image goes.
 - `--no-invoker-iam-check` makes the address reachable without a Google sign-in. That's needed because Alertmanager can't sign in to Google. The token check in the code does the gatekeeping instead. If an organization policy refuses it, ask before changing the policy.
 - `--max-instances=2` caps what a flood of junk requests could cost.
-- If the build fails with a permission error naming a `…-compute@developer.gserviceaccount.com` account, grant that account `roles/run.builder` on the project, then run the deploy again. Newer organizations don't give the build account that role on their own.
+- If the build still fails, `gcloud builds list --region=$R --limit=1` gives the build ID, and `gcloud builds log <id> --region=$R` the reason. An empty log means the build account is missing `roles/run.builder` (above); a minute after granting it, deploy again.
 - If `python313` is refused, use the newest `python3xx` listed in [Cloud Run's base images](https://cloud.google.com/run/docs/configuring/services/runtime-base-images). The code needs only Python 3.9 or later.
 
 Check it: `gcloud run services describe glerp-deadman --region=$R --format='value(status.url)'` prints the service address, and `curl -s -o /dev/null -w '%{http_code}\n' -X POST <address>/ping/test` prints `404`.
