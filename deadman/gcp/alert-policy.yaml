@@ -48,6 +48,7 @@ documentation:
     3. **Planned work on production or the site?** Snooze this policy for the length of the
        work (Monitoring → Alerting → Snooze).
 
-    An email saying the incident is **closed** means the pings are back.
+    An email saying the incident is **closed** (and ✅ UP in the Telegram chat) means the
+    pings are back.
 
     Runbook: https://github.com/green-llama/k8-glerp-monitoring/blob/main/docs/dead-man-switch.md

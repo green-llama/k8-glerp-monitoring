@@ -6,7 +6,7 @@
 
 Every alert a cluster sends goes out through that cluster's own Prometheus, Alertmanager and internet connection. If any of those stop, its alerts stop too, and nothing tells you. The dashboards' internet check can't help here: it looks from the cluster out to the internet, so when the site's internet is down, the alert about it can't get out either.
 
-The dead-man switch turns this around. Production tells Google "I'm alive" every 5 minutes. Google is outside the site, so when the messages stop, it sends the alert itself, whatever broke.
+The dead-man switch turns this around. Production tells Google "I'm alive" every 5 minutes. Google is outside the site, so when the messages stop, it sends the alert itself, whatever broke: an email to the team's alert address and a message in the GLerp outage Telegram chat. No app is needed.
 
 ## Contents
 
@@ -17,7 +17,7 @@ The dead-man switch turns this around. Production tells Google "I'm alive" every
 - [Who can see and change it](#who-can-see-and-change-it)
 - [Setting it up](#setting-it-up) (one time)
 - [Testing it](#testing-it)
-- [Changes later](#changes-later): add or remove a cluster, rotate a token, change the code
+- [Changes later](#changes-later): add or remove a cluster, rotate a token, Telegram settings, change the code
 - [Cost](#cost)
 - [Security and SOC 2](#security-and-soc-2)
 - [Limits](#limits)
@@ -40,7 +40,9 @@ The dead-man switch turns this around. Production tells Google "I'm alive" every
         ▼
    Log-based metric glerp_deadman_ping, counted per cluster
         ▼
-   Alert policy per cluster: no ping for 15 minutes → email (and the Google Cloud app)
+   Alert policy per cluster: no ping for 15 minutes
+        ├─▶ email channel → the team's alert address (sent by Google itself)
+        └─▶ webhook channel → Cloud Run "glerp-deadman" POST /notify → Telegram outage chat
 ```
 
 What a Google alert can mean:
@@ -53,8 +55,9 @@ What a Google alert can mean:
 The pieces:
 - **The alert rule** is `DeadManSwitch` in glerp-monitoring-agent (`templates/prometheusrule-deadman.yaml`). Karma hides it by default.
 - **The ping** is a small AlertmanagerConfig of its own (`<release>-deadman`), so a missing Secret stops only the pings, not the rest of alerting. Alertmanager's own retry and repeat logic does the timing: every 5–6 minutes.
-- **The receiver** is [`deadman/main.py`](../deadman/main.py): Python standard library only, about 100 lines. Each cluster has its own token. The token travels in a header, so it never appears in Cloud Run's request log. Anything without a valid token gets 404.
+- **The receiver** is [`deadman/main.py`](../deadman/main.py): Python standard library only, about 250 lines. Each cluster has its own token. The token travels in a header, so it never appears in Cloud Run's request log. Anything without a valid token gets 404.
 - **The alert** is a Cloud Monitoring "metric absence" policy per cluster ([`deadman/gcp/alert-policy.yaml`](../deadman/gcp/alert-policy.yaml)). Its email says what it means and what to check first. When the pings come back, Google sends a second email saying the incident is closed.
+- **Telegram:** Google can't post to Telegram itself, so the policy's second channel is a webhook to the same receiver (`POST /notify`, HTTP Basic sign-in). The receiver turns the incident into a short message in the same chat and format as GLerp outages: `🔴 DOWN Dead-man switch`, cluster, time and a link to the incident, then `✅ UP` when it closes. The email doesn't depend on this: if the receiver or Telegram fails, the email still arrives.
 
 ## Where everything is
 
@@ -68,7 +71,8 @@ The repository is public, so the project ID, the service address and email addre
 | Tokens (cluster side) | production's Vault, `secret/glerp-monitoring/deadman`, properties `url` and `token`. ESO copies them into the Secret `glerp-deadman-ping` in `cattle-monitoring-system`. Clusters without Vault: that Secret, made by hand. |
 | Metric | log-based metric `glerp_deadman_ping` (`logging.googleapis.com/user/glerp_deadman_ping`), label `cluster` |
 | Alert policies | "GLerp dead-man: \<cluster\> stopped checking in", one per cluster (production only, for now), severity Critical |
-| Who gets the alert | notification channel "GLerp dead-man email" (a Google Group, so people are added in the group, not in Google Cloud), plus each person's Google Cloud app |
+| Who gets the alert | notification channels "GLerp dead-man email" (the team's alert address in Google Workspace, so people are added there, not in Google Cloud) and "GLerp dead-man Telegram" (a webhook to the receiver's `/notify`, which posts to the GLerp outage chat) |
+| Telegram settings | Secret Manager secret `deadman-notify`: the bot token and chat ID (the same bot and chat as production's Alertmanager) and the webhook's password. Managed only with [`deadman/gcp/notify.py`](../deadman/gcp/notify.py). |
 | Chart settings | glerp-monitoring-agent `deadManSwitch.enabled`, `deadManSwitch.pingEvery` (5m) |
 | Code | [`deadman/`](../deadman/) in this repository |
 
@@ -76,7 +80,7 @@ In the console: **Monitoring → Alerting** shows the policies, open incidents a
 
 ## When the alert comes
 
-The email subject is `[GLerp dead-man] prod-pec-cluster has not checked in for 15 minutes`. Treat it as "production's alerts may not be reaching us, and clients may be affected".
+The email subject is `[GLerp dead-man] prod-pec-cluster has not checked in for 15 minutes`, and the Telegram chat gets `🔴 DOWN Dead-man switch, Cluster: prod-pec-cluster`. Treat it as "production's alerts may not be reaching us, and clients may be affected".
 
 **1. Is the site up?** From your phone, off the office network:
 - Does `alerts.greenllama.tech` (production's Karma) open? Does a client site, for example `greenllama.tech`, open?
@@ -90,6 +94,8 @@ Also check [status.cloud.google.com](https://status.cloud.google.com) for Cloud 
 resource.type="cloud_run_revision" AND resource.labels.service_name="glerp-deadman" AND severity>=WARNING
 ```
 A bad deploy shows here as `config` errors, or as refusals of every ping. Roll back as in [Changing the receiver code](#changing-the-receiver-code). Nothing there: go on.
+
+(The email came but no Telegram message, or the reverse? See [Only one of the two arrived](#only-one-of-the-two-arrived).)
 
 **3. Is `DeadManSwitch` firing?** In Rancher → production → Monitoring → Prometheus Graph:
 ```
@@ -132,7 +138,19 @@ resource.type="cloud_run_revision" AND resource.labels.service_name="glerp-deadm
 ```
 If pings arrive but the alert stays open, the metric or the policy has been changed. Compare them with [`log-metric.yaml`](../deadman/gcp/log-metric.yaml) and [`alert-policy.yaml`](../deadman/gcp/alert-policy.yaml), and check the audit log ([below](#who-can-see-and-change-it)) for who changed what.
 
-**When it's fixed:** the pings resume within 5 minutes, and Google sends the "closed" email within about 10 more. Note the cause in the incident (Monitoring → Alerting → the incident → add a comment), and in GLerp if it was a real outage.
+**When it's fixed:** the pings resume within 5 minutes, and Google sends the "closed" email and the `✅ UP` message within about 10 more. Note the cause in the incident (Monitoring → Alerting → the incident → add a comment), and in GLerp if it was a real outage.
+
+### Only one of the two arrived
+
+- **Email but no Telegram message:** in Logs Explorer:
+  ```
+  resource.type="cloud_run_revision" AND resource.labels.service_name="glerp-deadman" AND jsonPayload.event=~"notify"
+  ```
+  - `notify_failed` with `Telegram 401` or `chat not found`: the bot token or chat ID changed. Run `python3 gcp/notify.py setup` with the current ones ([Telegram settings](#telegram-settings)).
+  - `notify_failed` with `DEADMAN_NOTIFY not set or invalid`, or a `config` error at start: the revision has no valid Telegram settings. Run `setup` again.
+  - `rejected` with `wrong notify user or password`: the channel's password and the secret's differ. Run `setup` again; it sets both.
+  - Nothing at all: Google didn't call the receiver. Check that the policy lists the "GLerp dead-man Telegram" channel (the policy → Edit → Notifications), and the incident's page, which shows each notification sent.
+- **Telegram message but no email:** check the alert address's spam folder, and, if it's a Google Group, that it accepts mail from `alerting-noreply@google.com` ([step 9](#9-who-gets-the-alert-and-the-alert-policy)).
 
 ## Silencing it
 
@@ -148,7 +166,7 @@ gcloud monitoring snoozes create --display-name="$C maintenance (PROJ-0034 <task
   --start-time="$(date -u -d '+1 min' +%Y-%m-%dT%H:%M:%SZ)" --end-time="$(date -u -d '+3 hours' +%Y-%m-%dT%H:%M:%SZ)"
 ```
 - To end a snooze early, edit it and set its end time to now. A snooze's policies can't be changed after it's made: make a new one instead.
-- An incident that is already open is left as it is. Acknowledge it (the incident → **Acknowledge**) so the team knows someone is on it. Google doesn't repeat the email while an incident is open.
+- An incident that is already open is left as it is. Acknowledge it (the incident → **Acknowledge**) so the team knows someone is on it. Google doesn't repeat the email or the Telegram message while an incident is open.
 
 **Don't silence `DeadManSwitch` in Karma.** A silence there stops the pings, and Google alerts 15 minutes later. That's useful only for the test below. Maintenance Admin's windows don't affect it: they match `GLerp…` alerts or a site, and `DeadManSwitch` has neither.
 
@@ -160,7 +178,7 @@ gcloud monitoring snoozes create --display-name="$C maintenance (PROJ-0034 <task
   - **Monitoring Editor** (`roles/monitoring.editor`): see and acknowledge incidents, make snoozes, change policies.
   - **Logs Viewer** (`roles/logging.viewer`): read the ping logs.
   - **Cloud Run Viewer** (`roles/run.viewer`): see the service and its revisions.
-  - Only the owner (project Owner) can read the tokens or deploy the service.
+  - Only the owner (project Owner) can read the tokens and the Telegram settings, or deploy the service.
 - **Who changed what:** every change in the project is in its Admin Activity audit log, kept by Google for 400 days at no cost. This covers policies, snoozes, the metric, the service, secrets and IAM. In Logs Explorer:
   ```
   logName:"cloudaudit.googleapis.com%2Factivity"
@@ -265,24 +283,29 @@ Within about 5 minutes, Logs Explorer shows production's pings (the query in [Wh
 
 ### 9. Who gets the alert, and the alert policy
 
-The email channel. Use a Google Group of the team, not a person:
+**Email.** Use the team's alert address in Google Workspace, not a person. If it's a Google Group, it must accept mail from Google's alert sender, or the alerts are dropped without an error: in the Workspace Admin console (or groups.google.com) → the group → Group settings → **Who can post**, choose "Anyone on the web", or add `alerting-noreply@google.com` as a member that can post. A plain mailbox needs nothing.
 ```bash
 gcloud beta monitoring channels create --display-name="GLerp dead-man email" --type=email \
-  --channel-labels=email_address=<team group address>
+  --channel-labels=email_address=<team alert address>
 ```
-Then production's policy, sent to that channel:
+
+**Telegram.** The same bot and chat production's Alertmanager uses for outages. Take the bot token from production's Vault (`secret/glerp-monitoring/telegram`, property `bot_token`) and the chat ID from the agent's values (`alertmanager.telegram.chatId`). Then, from the `deadman` directory:
 ```bash
-CH=$(gcloud beta monitoring channels list --filter='displayName="GLerp dead-man email"' --format='value(name)')
+python3 gcp/notify.py setup     # asks for the bot token (hidden) and chat ID
+python3 gcp/notify.py test      # the chat gets "🧪 Dead-man switch: test message"
+```
+`setup` stores both, with a password it generates for Google's webhook, in the secret `deadman-notify` (readable only by the service's account), deploys a revision that reads it, and creates the notification channel "GLerp dead-man Telegram". Nothing secret is printed.
+
+**Production's policy**, sent to both channels:
+```bash
+CH=$(gcloud beta monitoring channels list --filter='displayName:"GLerp dead-man"' --format='value(name)' | paste -sd, -)
 C=prod-pec-cluster
 sed -e "s|@CLUSTER@|$C|g" -e "s|@CHANNELS@|$CH|g" gcp/alert-policy.yaml > /tmp/policy-$C.yaml
 gcloud monitoring policies create --policy-from-file=/tmp/policy-$C.yaml
 ```
+Check that the policy lists both channels: Monitoring → Alerting → the policy → Notifications.
 
-Also add a push to each team member's phone. A push still arrives when email is the thing that's down:
-1. Install the **Google Cloud** app, sign in, and allow its notifications. The phone then appears as a channel under **Monitoring → Alerting → Edit notification channels → Mobile Devices**.
-2. Add it to the policy: Monitoring → Alerting → the policy → Edit → Notifications.
-
-SMS is also possible there, if wanted.
+If the policy already exists with the email channel only, add the Telegram channel: the policy → Edit → Notifications → add "GLerp dead-man Telegram" → Save.
 
 ### 10. Team access and Essential Contacts
 
@@ -301,10 +324,10 @@ Then do [Testing it](#testing-it), and record the result in the change task.
 On production after setup, and after any change to the receiver, the metric or the policies:
 
 1. In production's Karma (`alerts.greenllama.tech`), clear the `alertname!=DeadManSwitch` filter, then silence `DeadManSwitch` for 30 minutes, with the comment "dead-man test".
-2. Within about 20 minutes, the Google alert email arrives (and the phone push): `[GLerp dead-man] prod-pec-cluster has not checked in for 15 minutes`.
-3. Delete the silence. Within about 10 minutes, the "closed" email arrives.
+2. Within about 20 minutes, the Google alert email arrives, `[GLerp dead-man] prod-pec-cluster has not checked in for 15 minutes`, and the Telegram chat gets `🔴 DOWN Dead-man switch`.
+3. Delete the silence. Within about 10 minutes, the "closed" email and `✅ UP` arrive.
 
-For a quick check of the Google side alone, `python3 gcp/tokens.py ping <cluster>` sends one ping as that cluster: `204 (accepted)`.
+Quick checks of the Google side alone: `python3 gcp/tokens.py ping <cluster>` sends one ping as that cluster (`204 (accepted)`), and `python3 gcp/notify.py test` sends one Telegram test message (`200`).
 
 ## Changes later
 
@@ -315,7 +338,7 @@ Every change in the Google project is an infrastructure change: give it a PROJ-0
 For example dev, if the GLerp AI services it runs for production sites come under an SLA:
 1. `python3 gcp/tokens.py add <cluster.name>`, which deploys a new revision with the new token.
 2. [Step 7](#7-put-the-url-and-token-in-the-clusters-vault) for that cluster, and `deadManSwitch.enabled: true` in its agent.
-3. Its policy: the loop in [step 9](#9-who-gets-the-alert-and-the-alert-policies), with that one cluster name. Then add the phone channels to it, as in step 9.
+3. Its policy: the commands in [step 9](#9-who-gets-the-alert-and-the-alert-policy) under "Production's policy", with that cluster's name. It gets both channels.
 4. [Test it](#testing-it).
 
 ### Rotate a token
@@ -328,6 +351,15 @@ If a token may have leaked, or once a year (the SOC 2 key-rotation check):
    kubectl -n cattle-monitoring-system annotate externalsecret glerp-deadman-ping force-sync="$(date +%s)" --overwrite --request-timeout=10s
    ```
 4. Check that pings arrive in Logs Explorer, then end the snooze.
+
+### Telegram settings
+
+Run `python3 gcp/notify.py setup` again when:
+- the Telegram bot token changes (rotated or leaked): it's kept in two places, production's Vault for Alertmanager and `deadman-notify` here, so change both;
+- the outage chat changes;
+- once a year, to rotate the webhook's password (the SOC 2 key-rotation check). Press Enter at both questions to keep the bot and chat.
+
+`setup` writes a new version, deploys a revision that reads it, updates the channel's password, then disables the old version. A dead-man notification sent during the minute this takes may be refused; the email is unaffected. Finish with `python3 gcp/notify.py test`.
 
 ### Remove a cluster
 
@@ -342,7 +374,7 @@ Change and test it in [`deadman/`](../deadman/) (`python3 -m unittest -v`), comm
 cd ~/k8-glerp-monitoring && git pull && cd deadman
 gcloud run deploy glerp-deadman --source . --region=us-central1
 ```
-The other settings carry over from the first deploy. Then run `tokens.py ping prod-pec-cluster`. To go back to the previous revision:
+The other settings, the secrets included, carry over from the first deploy. Then run `tokens.py ping prod-pec-cluster` and `notify.py test`. To go back to the previous revision:
 ```bash
 gcloud run revisions list --service=glerp-deadman --region=us-central1
 gcloud run services update-traffic glerp-deadman --region=us-central1 --to-revisions=<previous revision>=100
@@ -352,9 +384,9 @@ gcloud run services update-traffic glerp-deadman --region=us-central1 --to-revis
 
 | Part | Use | Cost |
 |---|---|---|
-| Cloud Run | about 8,600 requests a month (12 an hour) | within the free tier |
+| Cloud Run | about 8,600 requests a month (12 an hour), plus a few notifications | within the free tier |
 | Cloud Logging | a few MB a month | within the free tier (50 GiB a month) |
-| Secret Manager | one secret, a few versions | within the free tier |
+| Secret Manager | two secrets, a few versions | within the free tier |
 | Cloud Build, Artifact Registry | one build per deploy; one small image | within the free tiers, or cents |
 | Cloud Monitoring alert policies | one condition (production) | free now. From no sooner than 1 September 2027: about $0.35 a month per condition, plus a negligible amount for data read. |
 
@@ -366,7 +398,8 @@ So about nothing today, and about $0.35 a month from late 2027. A budget alert o
 - **No client data:** a ping carries Alertmanager's standard JSON for the `DeadManSwitch` alert (its labels: alert name, cluster name, severity). The receiver reads and discards it. Only the cluster name is logged.
 - **A public address, on purpose:** Alertmanager can't present a Google identity. So the service is open to the internet, and each cluster proves itself with its own 256-bit token. The token is sent in a header, compared in constant time, and never logged. Everything else gets 404. At most 2 instances run, so junk traffic costs nothing noticeable.
 - **Tokens at rest:** Secret Manager (Google-encrypted), production's Vault, and the Kubernetes Secret ESO makes. Each cluster's token works only for that cluster's name. The token in Vault and the one in Secret Manager are the only copies. Rotate with `tokens.py`.
-- **Least privilege:** the service account can read only the token secret. The team's Group can't read tokens or deploy.
+- **Telegram:** the bot token is also kept in `deadman-notify`, next to production's Vault: change both when it changes ([Telegram settings](#telegram-settings)). Google signs in to `/notify` with HTTP Basic over HTTPS, a 256-bit password generated by `notify.py` (Google shows it obfuscated). Without it, `/notify` answers 401 and sends nothing. The message holds the cluster name, the times and the incident link, never client data. Neither the bot token nor the password is logged.
+- **Least privilege:** the service account can read only its two secrets. The team's Group can't read them or deploy.
 - **Audit:** Admin Activity audit logs, kept 400 days ([above](#who-can-see-and-change-it)). Changes also go through PROJ-0034.
 - **Runtime patching:** Google applies security patches to the service's base image automatically (`--automatic-updates`).
 
@@ -374,5 +407,6 @@ So about nothing today, and about $0.35 a month from late 2027. A budget alert o
 
 - **Up to about 20–25 minutes** from the failure to the email: 15 minutes of no pings, plus Google's 5-minute counting window and alert delay. That fits a safety net. Fast outage alerts still come from the cluster's own alerting while it works.
 - **A policy watches only after that cluster's first ping.** Google's absence check needs data to have existed. A cluster that never pings after setup raises nothing, so [test](#testing-it) after setup.
+- **The Telegram message depends on the receiver and on Telegram;** the email doesn't. If the receiver is broken or Telegram is down, only the email arrives ([Only one of the two arrived](#only-one-of-the-two-arrived)).
 - **A Google outage** of Cloud Run, Logging or Monitoring can cause a false alarm or a missed one. That's rare, and status.cloud.google.com shows it.
 - **It watches production only.** A failure inside dev, the management cluster or Harvester alone (its Alertmanager down, say, with the site fine) raises nothing here. Each has its own alerting, and dev also sends the weekly "alerting works" email. Note that the GLerp AI services production sites call run on dev: if they come under an SLA, add dev ([Add a cluster](#add-a-cluster)).
