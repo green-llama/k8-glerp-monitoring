@@ -25,7 +25,7 @@ annotations:
     - kind: changed
       description: "Log stores sized from dev's log volume: vlogs 50Gi (90 days), vlogs-audit 20Gi (365 days)"
     - kind: changed
-      description: "victoriaMetrics.storage.size defaults to 20Gi (was 5Gi): 90 days of metrics used 3.9 GiB on dev, and volumes are sized at 1.5 to 2 times the expected use. Dev and production already run 20Gi volumes"
+      description: "victoriaMetrics.storage.size defaults to 20Gi (was 5Gi): 90 days of metrics used 3.9 GiB on dev, which filled 80% of the old default. Dev and production already run 20Gi volumes"
     - kind: changed
       description: "An upgrade that still sets moved or renamed values (alertmanager, emailDigest, vector, longhorn, karma.ingress, ...) stops and names them, instead of ignoring them"
     - kind: changed

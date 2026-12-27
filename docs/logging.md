@@ -33,7 +33,7 @@ Both stores use the encrypted StorageClass (`victoriaLogs.storageClass`, default
 
 ## Sizing
 
-The rule (owner, 2026-12-27): give each volume room for 1.5 to 2 times the use expected at full retention. There is no warning below that; the agent's 90% volume alert (`emailDigest.volumeFullPct`) is there to catch cleanup that has stopped or a disk that is filling for another reason. A Longhorn volume can grow but not shrink.
+First sizing for development and testing: room for about 1.5 to 2 times the use expected at full retention. The agent's 90% volume alert (`emailDigest.volumeFullPct`) catches cleanup that has stopped or a disk that is filling for another reason. A Longhorn volume can grow but not shrink.
 
 First estimate, before any store existed: measured on dev on 2026-12-24, from kubelet's `kubelet_container_log_filesystem_used_bytes`: 5-minute growth, averaged over 6 hours. Log rotation hides some growth, so these are lower bounds.
 
@@ -69,7 +69,7 @@ What that means for the volumes:
 - **`vlogs`:** at the measured 25 MB a day, 90 days is 2 to 3 GB, less after rc.9's filters. 50Gi leaves room for bursts, growth and production's own mix.
 - **`vlogs-audit`:** sign-in lines are usually few; a host exposed to password guessing can log thousands a day, still small for this store. The API audit log, once on, is metadata only. 20Gi for a year is generous.
 
-Measured on dev, 2026-12-26 to 27, with agent rc.9's filters: `vlogs` grows about 23 MiB a day, so 90 days is about 2 GiB; `vlogs-audit` held 1.1 MiB. Both stores are far above the rule, which is harmless on Longhorn's thin volumes; shrinking would mean a new volume and losing the logs in it. Size the audit store again once the API audit log (G-10 part 1) is on.
+Measured on dev, 2026-12-26 to 27, with agent rc.9's filters: `vlogs` grows about 23 MiB a day, so 90 days is about 2 GiB; `vlogs-audit` held 1.1 MiB. Both stores are far larger than that, which is harmless on Longhorn's thin volumes; shrinking would mean a new volume and losing the logs in it. Size the audit store again once the API audit log (G-10 part 1) is on.
 
 After a week, check how full each volume is (Grafana, Disks dashboard, or `kubectl -n glerp-monitoring exec glerp-monitoring-vlogs-0 -- df -h /data`). If a volume needs more room, expand its PVC; Longhorn supports that. `victoriaLogs.stores[].size` only applies to new volumes.
 
