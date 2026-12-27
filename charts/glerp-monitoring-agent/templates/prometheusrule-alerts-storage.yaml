@@ -161,14 +161,20 @@ spec:
               (threshold: {{ .Values.alerts.directpvDriveWarningPct }}%).
 
         # ── Node filesystem space ──────────────────────────────────────────────
-        # Excludes tmpfs, devtmpfs and ramfs (systemd credentials, size 0): only real filesystems.
+        # Excludes tmpfs, devtmpfs and ramfs (systemd credentials, size 0): only real filesystems,
+        # and the mounts matching alerts.nodeFilesystemExcludeMountpoints (Harvester's Longhorn
+        # disks, which the Longhorn disk alerts cover with their own thresholds).
+{{- $fs := `fstype!~"tmpfs|devtmpfs|ramfs"` }}
+{{- with .Values.alerts.nodeFilesystemExcludeMountpoints }}
+{{- $fs = printf "%s,mountpoint!~%s" $fs (toJson .) }}
+{{- end }}
 
         - alert: NodeFilesystemSpaceWarning
           expr: |
             (
               1 - (
-                node_filesystem_avail_bytes{fstype!~"tmpfs|devtmpfs|ramfs"}
-                / node_filesystem_size_bytes{fstype!~"tmpfs|devtmpfs|ramfs"}
+                node_filesystem_avail_bytes{ {{- $fs -}} }
+                / node_filesystem_size_bytes{ {{- $fs -}} }
               )
             ) * 100 > {{ .Values.alerts.nodeFilesystemWarningPct }}
           for: 15m
@@ -191,8 +197,8 @@ spec:
           expr: |
             (
               1 - (
-                node_filesystem_avail_bytes{fstype!~"tmpfs|devtmpfs|ramfs"}
-                / node_filesystem_size_bytes{fstype!~"tmpfs|devtmpfs|ramfs"}
+                node_filesystem_avail_bytes{ {{- $fs -}} }
+                / node_filesystem_size_bytes{ {{- $fs -}} }
               )
             ) * 100 > {{ .Values.alerts.nodeFilesystemCriticalPct }}
           for: 5m

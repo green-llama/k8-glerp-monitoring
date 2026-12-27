@@ -15,6 +15,18 @@ cluster's Vault, or by hand where there is no Vault (eso.enabled: false).
 {{- if and $am.telegram.enabled (not $am.telegram.chatId) }}
 {{- fail "alertmanager.telegram.chatId is required when Telegram is on" }}
 {{- end }}
+{{- /* The chat ID must be a whole number. Helm reads an unquoted number as a float, which prints
+       large IDs in exponent form, so print it as an integer; a quoted ID is checked as text. */}}
+{{- $chatId := $am.telegram.chatId }}
+{{- if kindIs "float64" $chatId }}
+{{- if ne (float64 (int64 $chatId)) $chatId }}
+{{- fail (printf "alertmanager.telegram.chatId must be a whole number, got %v" $chatId) }}
+{{- end }}
+{{- $chatId = int64 $chatId }}
+{{- end }}
+{{- if and $am.telegram.enabled (not (regexMatch "^-?[0-9]+$" (toString $chatId))) }}
+{{- fail (printf "alertmanager.telegram.chatId must be a plain number such as -1001234567890, with no brackets, spaces or @ name; got %q" (toString $chatId)) }}
+{{- end }}
 {{- $email := dict "to" $am.email.to "from" $am.email.from "smarthost" $am.email.smarthost "authUsername" $am.email.authUsername "requireTLS" $am.email.requireTLS }}
 apiVersion: monitoring.coreos.com/v1alpha1
 kind: AlertmanagerConfig
@@ -156,7 +168,7 @@ spec:
     - name: messaging-critical
       {{- if $am.telegram.enabled }}
       telegramConfigs:
-        - chatID: {{ $am.telegram.chatId }}
+        - chatID: {{ $chatId }}
           {{- with $am.telegram.apiUrl }}
           apiURL: {{ . | quote }}
           {{- end }}

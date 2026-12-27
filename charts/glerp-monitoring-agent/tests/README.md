@@ -6,7 +6,7 @@ and with which labels and text. Render the rules first, then run the tests:
 ```bash
 mkdir -p /tmp/rt && cp tests/*_test.yaml /tmp/rt/
 helm template t . --set cluster.name=gl-dev2 --set harvester.enabled=true --set directpv.enabled=true \
-  --set deadManSwitch.enabled=true \
+  --set deadManSwitch.enabled=true --set-string 'alerts.nodeFilesystemExcludeMountpoints=/var/lib/harvester/extra-disks/.*' \
   | python3 -c 'import sys,yaml
 for d in yaml.safe_load_all(sys.stdin):
     if d and d.get("kind")=="PrometheusRule":
@@ -16,7 +16,7 @@ docker run --rm -v /tmp/rt:/rt:z -w /rt --entrypoint sh prom/prometheus:v3.5.0 \
 ```
 
 Render with release name `t`, `cluster.name=gl-dev2` and no glerpIssue.baseUrl, so the expected labels and
-annotations stay simple. The hardware (iDRAC) and log alert rule tests are in glerp-monitoring.
+annotations stay simple. The mount exclusion is set so node_filesystem_test.yaml can check it. The hardware (iDRAC) and log alert rule tests are in glerp-monitoring.
 
 ## Vector (log collector) tests
 

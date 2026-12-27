@@ -28,6 +28,10 @@ alerts:
   directpvDriveWarningPct: 80
   nodeFilesystemWarningPct: 80
   nodeFilesystemCriticalPct: 90
+  # Regex of mount points the node filesystem alerts skip. Empty = none. Harvester:
+  # "/var/lib/harvester/(extra-disks|defaultdisk).*", its Longhorn disks, which the Longhorn
+  # disk alerts already cover at longhornNodeWarningPct / CriticalPct.
+  nodeFilesystemExcludeMountpoints: ""
 
 # ── Scraping ─────────────────────────────────────────────────────────────────
 longhorn:

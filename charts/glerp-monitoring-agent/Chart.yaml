@@ -8,8 +8,8 @@ description: >
   alert delivery (email, Telegram for outages, the daily email, the dead-man ping), and Vector
   for the cluster's logs.
 type: application
-version: 1.0.0-rc.11
-appVersion: "1.0.0-rc.11"
+version: 1.0.0-rc.12
+appVersion: "1.0.0-rc.12"
 annotations:
   artifacthub.io/prerelease: "true"
   artifacthub.io/changes: |
@@ -17,6 +17,10 @@ annotations:
       description: "First release: the per-cluster rules, monitors and Vector from glerp-monitoring 2.7.0, and this cluster's own alert delivery (email by severity, Telegram for outages, the daily email and weekly check, the dead-man ping), with receiver Secrets from the cluster's Vault through ESO or made by hand where there is no Vault. Every alert carries the cluster label from cluster.name, which is required. docs/upgrade-3.0.0.md"
     - kind: added
       description: "Vector drops containers that log nothing useful (vector.excludeContainers, default pushprox-client: about half of dev's system logs) and sends one request per batch period (vector.batchSeconds, 10 s). vector.sink.generalUrl may be empty, to send only audit and sign-in logs"
+    - kind: added
+      description: "alerts.nodeFilesystemExcludeMountpoints (regex, default empty): mount points the node filesystem space alerts skip. On Harvester, its Longhorn disks (/var/lib/harvester/(extra-disks|defaultdisk).*), which the Longhorn disk alerts already cover at their own thresholds. Before, the node disk alert also covered them and was critical at 90 %"
+    - kind: changed
+      description: "alertmanager.telegram.chatId is checked: anything but a whole number (brackets, spaces, an @ name) fails with a clear message, instead of a server-side apply error on install. An unquoted ID is now written as an integer, not in exponent form"
     - kind: changed
       description: "Dead-man switch: healthchecks.* is now deadManSwitch.*, and the always-firing DeadManSwitch pings the glerp-deadman service on Google Cloud Run, where Google Cloud Monitoring alerts when a cluster's pings stop for 15 minutes. The ping URL and token come from Vault (deadman: url, token) into the Secret glerp-deadman-ping, and the token goes in the Authorization header. It also stops while every email failed for 30 minutes. docs/dead-man-switch.md"
 keywords:

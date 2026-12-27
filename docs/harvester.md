@@ -64,7 +64,7 @@ Change Management task 6qk9bgpv4v. glerp-monitoring-agent is installed through H
 | LonghornVolumeDegraded | a VM disk missing a copy for `alerts.longhornVolumeDegradedFor` (2h here) |
 | LonghornNodeStorageHigh / Critical | a host's Longhorn disks over 90 / 95 % **actually used** |
 | LonghornDiskStorageHigh / Critical | one Longhorn disk over 90 / 95 % actually used, on hosts with more than one disk |
-| NodeFilesystemSpaceWarning / Critical, NodeFilesystemMetricsMissing | host filesystems over 80 / 90 %, or no disk metrics |
+| NodeFilesystemSpaceWarning / Critical, NodeFilesystemMetricsMissing | host filesystems over 80 / 90 %, except the Longhorn disks (`nodeFilesystemExcludeMountpoints`); or no disk metrics |
 
 Every alert carries `cluster="harvester"`, and every email is marked `[GLerp harvester]`.
 
@@ -90,13 +90,15 @@ The daily email checks are left out (`emailDigest.enabled=false`): they are abou
    harvester: {enabled: true}
    emailDigest: {enabled: false}
    longhorn: {enabled: false}
-   alerts: {longhornVolumeDegradedFor: 2h, longhornNodeWarningPct: 90, longhornNodeCriticalPct: 95}
+   alerts: {longhornVolumeDegradedFor: 2h, longhornNodeWarningPct: 90, longhornNodeCriticalPct: 95, nodeFilesystemExcludeMountpoints: '/var/lib/harvester/(extra-disks|defaultdisk).*'}
    alertmanager:
      email: {smarthost: <as production>, from: <as production>, to: <as production>, authUsername: <as production>}
      telegram: {enabled: true, chatId: <as production>}
    glerpIssue: {baseUrl: https://greenllama.tech}
    ```
    It adds one AlertmanagerConfig (the routes) and the PrometheusRules.
+   - `chatId` is the plain number, for example `-1001234567890`: no brackets, spaces or @ name. From agent rc.12 anything else fails with a clear message; rc.11 failed the install with `chatID: expected numeric (int or float), got string`, and a failed first install has to be deleted before installing again.
+   - `nodeFilesystemExcludeMountpoints` (agent rc.12) leaves Harvester's Longhorn disks to the Longhorn disk alerts (90 / 95 %). Without it the node disk alert also covers them, and is critical at 90 % (seen 2026-12-27, a disk at 90.5 %).
 3. **Add-on values** (Harvester UI: Advanced, Add-ons, rancher-monitoring, Edit YAML). Add these to what is there, keeping the rest:
    ```yaml
    alertmanager:

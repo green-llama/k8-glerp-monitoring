@@ -24,3 +24,36 @@ tests:
             exp_annotations:
               summary: "No disk metrics from node-a"
               description: "node-exporter's filesystem collector has failed on node-a for 30 minutes, so the disk-space alerts cannot fire for this node. The node-exporter pod log names the error. See \"Node disk metrics\" in the README."
+
+  # Space: "/" at 95 % fires warning after 15 min and critical after 5 min. The same use on a
+  # mount matching alerts.nodeFilesystemExcludeMountpoints (rendered with
+  # /var/lib/harvester/extra-disks/.*, Harvester's Longhorn disks) stays quiet, and tmpfs is ignored.
+  - interval: 1m
+    input_series:
+      - series: 'node_filesystem_avail_bytes{fstype="ext4",instance="node-a",mountpoint="/"}'
+        values: '5x30'
+      - series: 'node_filesystem_size_bytes{fstype="ext4",instance="node-a",mountpoint="/"}'
+        values: '100x30'
+      - series: 'node_filesystem_avail_bytes{fstype="ext4",instance="node-a",mountpoint="/var/lib/harvester/extra-disks/d1"}'
+        values: '5x30'
+      - series: 'node_filesystem_size_bytes{fstype="ext4",instance="node-a",mountpoint="/var/lib/harvester/extra-disks/d1"}'
+        values: '100x30'
+      - series: 'node_filesystem_avail_bytes{fstype="tmpfs",instance="node-a",mountpoint="/run"}'
+        values: '1x30'
+      - series: 'node_filesystem_size_bytes{fstype="tmpfs",instance="node-a",mountpoint="/run"}'
+        values: '100x30'
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: NodeFilesystemSpaceCritical
+        exp_alerts:
+          - exp_labels: {severity: critical, alert_type: storage, cluster: gl-dev2, fstype: ext4, instance: node-a, mountpoint: /}
+            exp_annotations:
+              summary: "CRITICAL: Filesystem / on node-a above 90%"
+              description: "Filesystem / on node-a is using 95.0% of capacity (threshold: 90%)."
+      - eval_time: 16m
+        alertname: NodeFilesystemSpaceWarning
+        exp_alerts:
+          - exp_labels: {severity: warning, alert_type: storage, cluster: gl-dev2, fstype: ext4, instance: node-a, mountpoint: /}
+            exp_annotations:
+              summary: "Filesystem / on node-a above 80%"
+              description: "Filesystem / on node-a is using 95.0% of capacity (threshold: 80%)."
