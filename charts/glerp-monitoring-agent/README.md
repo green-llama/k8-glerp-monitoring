@@ -38,7 +38,7 @@ Every rule sets `alert_type` and `cluster` (from `cluster.name`), so the routes 
 | Cluster | How | Values beyond the defaults |
 |---|---|---|
 | dev, production | Rancher Apps, namespace `glerp-monitoring` | `cluster.name`, `alertmanager.*`, `directpv.enabled: true`, Vector to the cluster's own stores ([rollout](https://github.com/green-llama/k8-glerp-monitoring/blob/main/docs/rollout.md)) |
-| Rancher management (decision pending) | Rancher Apps on the `local` cluster, namespace `cattle-monitoring-system` | `namespace: cattle-monitoring-system`, `eso.enabled: false`, `emailDigest.rancherBackup: true`, Secrets by hand |
+| Rancher management (decided 2026-12-27, not installed yet) | Rancher Apps on the `local` cluster, namespace `cattle-monitoring-system` | `namespace: cattle-monitoring-system`, `eso.enabled: false`, `emailDigest.rancherBackup: true`, Secrets by hand |
 | Harvester (decision pending) | rendered with `helm template` and applied with kubectl (no Helm releases on the appliance) | `eso.enabled: false`, `harvester.enabled: true`, `longhorn.enabled: false`, Secrets by hand ([docs/harvester.md](https://github.com/green-llama/k8-glerp-monitoring/blob/main/docs/harvester.md)) |
 
 ## Before installing

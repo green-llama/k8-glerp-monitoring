@@ -160,9 +160,9 @@ Examples (LogsQL; pick the time range at the top of the page):
 - `{log_source="k8s", namespace="velero"} error`: Velero errors
 - `{log_source="k8s-audit"} objectRef.resource:secrets -user.username:~"^system:"`: Secret access by people (once the audit log is on)
 
-## Systems without a log store (decision pending)
+## Systems without a log store
 
-The Rancher management cluster and Harvester have no log store, and none is planned there. The open question is whether they send anything. The recommendation is audit and sign-in logs only, to production, through the log intake:
+The Rancher management cluster and Harvester have no log store, and none is planned there. Decided (owner, 2026-12-27): they send audit and sign-in logs only, to production, through the log intake. Not set up yet; its own change task, after their alerts:
 - On production, glerp-monitoring's `ingest`: log writes only, at a public name, with a password per sender generated into production's Vault.
 - On the sender, the agent with `vector.sink.auditUrl: https://<intake host>/vlogs-audit`, `basicAuthSecret`, and no `generalUrl`.
 - Harvester's own Logging Operator could send the same way, with an HTTP output ([harvester.md](harvester.md)).

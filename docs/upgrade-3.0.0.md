@@ -47,7 +47,7 @@ rc.1 sent every cluster's alerts and logs to production through a third chart, g
   - The Pushgateway: this namespace (the scan jobs) and Rancher Monitoring's (Prometheus) (`prometheus-pushgateway.networkPolicy`).
 - Log alerts (failed SSH logins, root SSH login, Secret and RBAC changes by people) go to the cluster's own Alertmanager.
 - **Log search page:** VictoriaLogs' own search UI, one hostname per store, behind the Google sign-in (`victoriaLogs.ui.hosts`).
-- **Log intake** (`ingest.*`, off by default) is for systems with no log store of their own: the Rancher management cluster and Harvester, if that is approved. It accepts log writes only, with a password per sender.
+- **Log intake** (`ingest.*`, off by default) is for systems with no log store of their own: the Rancher management cluster and Harvester (decided 2026-12-27, not set up yet). It accepts log writes only, with a password per sender.
 
 ## Secrets: generated or imported by ESO, kept in each cluster's own Vault
 

@@ -59,10 +59,9 @@ AlertmanagerConfig to decide when to send.
 
 ## Rancher management cluster
 
-Not decided yet (2026-12-24): how the management cluster is connected is the owner's decision. The
-recommended shape is glerp-monitoring-agent through Rancher Apps, routing its own alerts like the other
-clusters, with `eso.enabled: false` and its receiver Secrets made by hand (no Vault there; agent README,
-"Without Vault"). Once decided:
+Decided (owner, 2026-12-27): the management cluster gets glerp-monitoring-agent through Rancher Apps and
+routes its own alerts like the other clusters, with `eso.enabled: false` and its receiver Secrets made by
+hand (no Vault there; agent README, "Without Vault"). Steps, under its own change task:
 
 1. Check that monitoring is actually running first:
    `kubectl -n cattle-monitoring-system get deploy,sts`. From October to December 2026 every

@@ -2,9 +2,9 @@
 
 Harvester runs our RKE2 clusters as virtual machines, so a problem in Harvester (a host down, a full disk, a broken VM disk) can take a cluster down with it. Harvester has its own monitoring add-on (`rancher-monitoring`: Prometheus, Alertmanager and Grafana).
 
-> **Not decided yet (2026-12-24).** glerp-monitoring 3.0 dropped the earlier plan, which sent Harvester's alerts and metrics to production through an intake route. In 3.0 every cluster routes its own alerts and keeps its own data. How Harvester fits is the owner's decision. This page describes the **recommended** shape, so it is ready when that decision is made. Nothing here is set up yet.
+> **Decided (owner, 2026-12-27).** glerp-monitoring 3.0 dropped the earlier plan, which sent Harvester's alerts and metrics to production through an intake route. Harvester follows the per-cluster shape below: it routes its own alerts, keeps its own metrics and dashboards, and sends only audit and sign-in logs to production. The Rancher management cluster does the same, with the agent installed through Rancher Apps. Each part is set up under its own Change Management task.
 
-| What | Recommended | How |
+| What | Where | How |
 |---|---|---|
 | Alert rules: host down, Longhorn disks and VM disks, host filesystems | Harvester's own Prometheus | glerp-monitoring-agent, rendered and applied with kubectl ([1](#1-alerts)) |
 | Who gets alerts: email, Telegram for outages | Harvester's own Alertmanager | the agent's AlertmanagerConfig, with receiver Secrets made by hand (no Vault on Harvester) ([1](#1-alerts)) |
