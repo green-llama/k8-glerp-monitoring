@@ -6,7 +6,7 @@
 
 Every alert a cluster sends goes out through that cluster's own Prometheus, Alertmanager and internet connection. If any of those stop, its alerts stop too, and nothing tells you. The dashboards' internet check can't help here: it looks from the cluster out to the internet, so when the site's internet is down, the alert about it can't get out either.
 
-The dead-man switch turns this around. Production tells Google "I'm alive" every 5 minutes. Google is outside the site, so when the messages stop, it sends the alert itself, whatever broke: an email to the team's alert address and a message in the GLerp outage Telegram chat. No app is needed.
+The dead-man switch turns this around. Production tells Google "I'm alive" every 5 minutes. Google is outside the site, so when the messages stop, it sends the alert itself, whatever broke: a message in the GLerp outage Telegram chat and, as a backstop, an email to the owner's mailbox. No app is needed.
 
 ## Contents
 
@@ -41,7 +41,7 @@ The dead-man switch turns this around. Production tells Google "I'm alive" every
    Log-based metric glerp_deadman_ping, counted per cluster
         ▼
    Alert policy per cluster: no ping for 15 minutes
-        ├─▶ email channel → the team's alert address (sent by Google itself)
+        ├─▶ email channel → the owner's Workspace mailbox (sent by Google itself)
         └─▶ webhook channel → Cloud Run "glerp-deadman" POST /notify → Telegram outage chat
 ```
 
@@ -71,7 +71,7 @@ The repository is public, so the project ID, the service address and email addre
 | Tokens (cluster side) | production's Vault, `secret/glerp-monitoring/deadman`, properties `url` and `token`. ESO copies them into the Secret `glerp-deadman-ping` in `cattle-monitoring-system`. Clusters without Vault: that Secret, made by hand. |
 | Metric | log-based metric `glerp_deadman_ping` (`logging.googleapis.com/user/glerp_deadman_ping`), label `cluster` |
 | Alert policies | "GLerp dead-man: \<cluster\> stopped checking in", one per cluster (production only, for now), severity Critical |
-| Who gets the alert | notification channels "GLerp dead-man email" (the team's alert address in Google Workspace, so people are added there, not in Google Cloud) and "GLerp dead-man Telegram" (a webhook to the receiver's `/notify`, which posts to the GLerp outage chat) |
+| Who gets the alert | notification channels "GLerp dead-man Telegram" (a webhook to the receiver's `/notify`, which posts to the GLerp outage chat) and "GLerp dead-man email" (the owner's Workspace mailbox, a backstop that doesn't depend on the receiver) |
 | Telegram settings | Secret Manager secret `deadman-notify`: the bot token and chat ID (the same bot and chat as production's Alertmanager) and the webhook's password. Managed only with [`deadman/gcp/notify.py`](../deadman/gcp/notify.py). |
 | Chart settings | glerp-monitoring-agent `deadManSwitch.enabled`, `deadManSwitch.pingEvery` (5m) |
 | Code | [`deadman/`](../deadman/) in this repository |
@@ -150,7 +150,7 @@ If pings arrive but the alert stays open, the metric or the policy has been chan
   - `notify_failed` with `DEADMAN_NOTIFY not set or invalid`, or a `config` error at start: the revision has no valid Telegram settings. Run `setup` again.
   - `rejected` with `wrong notify user or password`: the channel's password and the secret's differ. Run `setup` again; it sets both.
   - Nothing at all: Google didn't call the receiver. Check that the policy lists the "GLerp dead-man Telegram" channel (the policy → Edit → Notifications), and the incident's page, which shows each notification sent.
-- **Telegram message but no email:** check the alert address's spam folder, and, if it's a Google Group, that it accepts mail from `alerting-noreply@google.com` ([step 9](#9-who-gets-the-alert-and-the-alert-policy)).
+- **Telegram message but no email:** check the mailbox's spam folder (`in:anywhere from:alerting-noreply@google.com`), and that the email channel names a person's mailbox, not a Google Group ([step 9](#9-who-gets-the-alert-and-the-alert-policy)). Workspace's Email Log Search (Admin console → Reporting) shows whether Google's message was delivered or refused.
 
 ## Silencing it
 
@@ -184,7 +184,7 @@ gcloud monitoring snoozes create --display-name="$C maintenance (PROJ-0034 <task
   logName:"cloudaudit.googleapis.com%2Factivity"
   ```
   Each entry names the person (`protoPayload.authenticationInfo.principalEmail`) and the method, for example `google.monitoring.v3.AlertPolicyService.UpdateAlertPolicy` or `CreateSnooze`.
-- **Changes Google makes:** Google sends notices of deprecations, price changes and security issues to the project's Essential Contacts. Make the team's Group one ([step 10](#10-team-access-and-essential-contacts)), so the notices don't depend on one person's inbox. The ones that matter here:
+- **Changes Google makes:** Google sends notices of deprecations, price changes and security issues to the project's Essential Contacts. Set the owner's mailbox ([step 10](#10-team-access-and-essential-contacts)). Not a Google Group: our Groups accept posts from members only, so Google's notices would be refused without a trace. The ones that matter here:
   - Cloud Monitoring will start charging for alert policies, no sooner than 1 September 2027 (see [Cost](#cost)).
   - The Python runtime end-of-support date, which would need a redeploy with a newer `--base-image`. Security patches to the runtime are applied automatically (`--automatic-updates`).
   - API or `gcloud` changes to the commands in this document.
@@ -290,10 +290,10 @@ Within about 5 minutes, Logs Explorer shows production's pings (the query in [Wh
 
 ### 9. Who gets the alert, and the alert policy
 
-**Email.** Use the team's alert address in Google Workspace, not a person. If it's a Google Group, it must accept mail from Google's alert sender, or the alerts are dropped without an error: in the Workspace Admin console (or groups.google.com) → the group → Group settings → **Who can post**, choose "Anyone on the web", or add `alerting-noreply@google.com` as a member that can post. A plain mailbox needs nothing.
+**Email**, the backstop: Telegram depends on the receiver, which is also what receives the pings, so a broken receiver would stop both. Google sends this email itself. Use a person's Workspace mailbox (the owner's), **not a Google Group**: our Groups accept posts from members only, and the organization doesn't allow outside members or posts, so Google's alert email (from `alerting-noreply@google.com`) is refused without a bounce or a pending message (found in the first test, 2026-12-27).
 ```bash
 gcloud beta monitoring channels create --display-name="GLerp dead-man email" --type=email \
-  --channel-labels=email_address=<team alert address>
+  --channel-labels=email_address=<owner's mailbox>
 ```
 
 **Telegram.** The same bot and chat production's Alertmanager uses for outages. Take the bot token from production's Vault (`secret/glerp-monitoring/telegram`, property `bot_token`) and the chat ID from the agent's values (`alertmanager.telegram.chatId`). Then, from the `deadman` directory:
@@ -316,12 +316,13 @@ If the policy already exists with the email channel only, add the Telegram chann
 
 ### 10. Team access and Essential Contacts
 
+A Group is right for access (IAM sends no mail); Essential Contacts get mail, so they name a person's mailbox:
 ```bash
 G=<team group address>
 for r in roles/monitoring.editor roles/logging.viewer roles/run.viewer; do
   gcloud projects add-iam-policy-binding $P --member="group:$G" --role=$r --condition=None
 done
-gcloud essential-contacts create --email="$G" --notification-categories=suspension,security,technical --project=$P
+gcloud essential-contacts create --email=<owner's mailbox> --notification-categories=suspension,security,technical --project=$P
 ```
 
 Then do [Testing it](#testing-it), and record the result in the change task.
