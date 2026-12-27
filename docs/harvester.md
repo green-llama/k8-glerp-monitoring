@@ -6,7 +6,7 @@ Harvester runs our RKE2 clusters as virtual machines, so a problem in Harvester 
 
 | What | Where | How |
 |---|---|---|
-| Alert rules: host down, Longhorn disks and VM disks, host filesystems | Harvester's own Prometheus | glerp-monitoring-agent, rendered and applied with kubectl ([1](#1-alerts)) |
+| Alert rules: host down, Longhorn disks and VM disks, host filesystems | Harvester's own Prometheus | glerp-monitoring-agent, installed through Harvester's Apps ([1](#1-alerts)) |
 | Who gets alerts: email, Telegram for outages | Harvester's own Alertmanager | the agent's AlertmanagerConfig, with receiver Secrets made by hand (no Vault on Harvester) ([1](#1-alerts)) |
 | Review, acknowledge, defer | Harvester's Alertmanager (silences) | through the Harvester UI's monitoring pages |
 | Metric history and dashboards | Harvester's own Prometheus and Grafana | the storage dashboards imported there; nothing sent to production ([2](#2-metrics)) |
