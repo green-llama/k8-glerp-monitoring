@@ -390,7 +390,10 @@ zapScan:
   enabled: false
   image: "ghcr.io/zaproxy/zaproxy:stable"
   imagePullPolicy: IfNotPresent
-  schedule: "0 2 * * 0"       # Weekly: Sunday 02:00 UTC
+  # Weekly: Sunday 05:00 UTC, after the sites' daily backups (GLerp chart velero.schedule,
+  # 02:00 UTC), kube-bench (03:00) and the report cleanup (04:00). A scan during a site's
+  # backup can time out.
+  schedule: "0 5 * * 0"
   scanType: "baseline"         # baseline = passive; full = active attack probes
   exitOnWarning: false
   resources:

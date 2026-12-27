@@ -699,7 +699,7 @@ Checks:
   done
   ```
 
-- After the next weekly scans (Sundays, 02:00 and 03:00 UTC), the Pushgateway holds that day's results. In Prometheus, `push_time_seconds{job=~"kube-bench|zap"}` shows the new push times.
+- After the next weekly scans (Sundays: ZAP at 02:00 UTC until rc.10, 05:00 from rc.11; kube-bench at 03:00), the Pushgateway holds that day's results. In Prometheus, `push_time_seconds{job=~"kube-bench|zap"}` shows the new push times.
 
 Back-out:
 - If alerts stop reaching Alertmanager, delete its policy at once: `kubectl -n cattle-monitoring-system delete networkpolicy glerp-monitoring-alertmanager --request-timeout=10s`. Then upgrade back to 3.0.0-rc.7, values unchanged; otherwise the next upgrade recreates the policy.
