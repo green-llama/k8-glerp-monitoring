@@ -53,7 +53,7 @@ q 'count%20by%20(alertname%2Cseverity)(ALERTS%7Balertstate%3D%22firing%22%7D)'
 
 ## 1. Alerts
 
-Change Management task 6qk9bgpv4v. glerp-monitoring-agent is installed through Harvester's Apps from the green-llama chart repository (added 2026-12-27), like on the other clusters, so upgrades go through the UI and nothing is re-rendered by hand.
+Change Management task 6qk9bgpv4v; done 2026-12-27 (agent 1.0.0-rc.12). glerp-monitoring-agent is installed through Harvester's Apps from the green-llama chart repository (added 2026-12-27), like on the other clusters, so upgrades go through the UI and nothing is re-rendered by hand.
 
 **What it adds**
 

@@ -9,7 +9,7 @@ Each cluster routes its own alerts with its own Alertmanager (Rancher Monitoring
 
 | Chart | Installed on |
 |---|---|
-| **glerp-monitoring-agent** (this chart) | every cluster: dev and production through Rancher Apps; later the Rancher management cluster, and Harvester rendered and applied with kubectl |
+| **glerp-monitoring-agent** (this chart) | every cluster, through Rancher Apps: dev, production, the Rancher management cluster and Harvester |
 | [glerp-monitoring](https://github.com/green-llama/k8-glerp-monitoring/blob/main/README.md) | dev and production: site probes, dashboards, Maintenance Admin, security scans, Karma, the log stores and log search, iDRAC alerts |
 
 Upgrading from glerp-monitoring 2.x: [docs/upgrade-3.0.0.md](https://github.com/green-llama/k8-glerp-monitoring/blob/main/docs/upgrade-3.0.0.md). The rollout: [docs/rollout.md](https://github.com/green-llama/k8-glerp-monitoring/blob/main/docs/rollout.md).
@@ -21,7 +21,7 @@ Upgrading from glerp-monitoring 2.x: [docs/upgrade-3.0.0.md](https://github.com/
 | storage | `NodeFilesystemSpaceWarning`, `NodeFilesystemSpaceCritical`, `NodeFilesystemMetricsMissing`; Longhorn `LonghornNodeStorageHigh`, `LonghornNodeStorageCritical`, `LonghornDiskStorageHigh`, `LonghornDiskStorageCritical`, `LonghornVolumeFaulted`, `LonghornVolumeDegraded`; `DirectPVDriveSpaceWarning` |
 | daily email | `EtcdSnapshotMissed`, `VeleroBackupFailed`, `VeleroBackupMissed`, `VeleroNeverSucceeded`, `RancherBackupMissed`, `BackupsNotMeasured`, `JobStuck`, `JobFailed`, `ScheduledJobOverdue`, `PodStuckStarting`, `VolumeNearlyFull`, and the weekly `AlertingWorks` |
 | dead-man switch | `DeadManSwitch`, always firing (when `deadManSwitch.enabled`), except while every email fails |
-| Harvester | `HarvesterHostDown` (Harvester render only) |
+| Harvester | `HarvesterHostDown` (`harvester.enabled`) |
 
 It also holds:
 - an AlertmanagerConfig with this cluster's routes and receivers;
@@ -38,8 +38,8 @@ Every rule sets `alert_type` and `cluster` (from `cluster.name`), so the routes 
 | Cluster | How | Values beyond the defaults |
 |---|---|---|
 | dev, production | Rancher Apps, namespace `glerp-monitoring` | `cluster.name`, `alertmanager.*`, `directpv.enabled: true`, Vector to the cluster's own stores ([rollout](https://github.com/green-llama/k8-glerp-monitoring/blob/main/docs/rollout.md)) |
-| Rancher management (decided 2026-12-27, not installed yet) | Rancher Apps on the `local` cluster, namespace `cattle-monitoring-system` | `namespace: cattle-monitoring-system`, `eso.enabled: false`, `emailDigest.rancherBackup: true`, Secrets by hand |
-| Harvester (decision pending) | rendered with `helm template` and applied with kubectl (no Helm releases on the appliance) | `eso.enabled: false`, `harvester.enabled: true`, `longhorn.enabled: false`, Secrets by hand ([docs/harvester.md](https://github.com/green-llama/k8-glerp-monitoring/blob/main/docs/harvester.md)) |
+| Rancher management (installed 2026-12-27) | Rancher Apps on the `local` cluster, namespace `cattle-monitoring-system` | `cluster.name: rancher`, `namespace: cattle-monitoring-system`, `eso.enabled: false`, `emailDigest: {rancherBackup: true, velero: false}`, Secrets by hand |
+| Harvester (installed 2026-12-27) | Rancher Apps on the `harvester` cluster, namespace `cattle-monitoring-system` | `cluster.name: harvester`, `namespace: cattle-monitoring-system`, `eso.enabled: false`, `harvester.enabled: true`, `emailDigest.enabled: false`, `longhorn.enabled: false`, `alerts.nodeFilesystemExcludeMountpoints`, Secrets by hand ([docs/harvester.md](https://github.com/green-llama/k8-glerp-monitoring/blob/main/docs/harvester.md)) |
 
 ## Before installing
 

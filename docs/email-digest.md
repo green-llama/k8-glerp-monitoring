@@ -63,10 +63,17 @@ Decided (owner, 2026-12-27): the management cluster gets glerp-monitoring-agent 
 routes its own alerts like the other clusters, with `eso.enabled: false` and its receiver Secrets made by
 hand (no Vault there; agent README, "Without Vault"). Steps, under its own change task:
 
+Done 2026-12-27 (change task 6qk9bgpv4v): agent 1.0.0-rc.12 as cluster `rancher`; the 2.6.1 objects
+applied by hand are removed. Kept for a rebuild:
+
 1. Check that monitoring is actually running first:
    `kubectl -n cattle-monitoring-system get deploy,sts`. From October to December 2026 every
    `rancher-monitoring` workload on this cluster was scaled to 0, so nothing alerted. Scale them
-   back up (or upgrade the app) before going on.
+   back up (or upgrade the app) before going on. That includes the four `pushprox-*-proxy`
+   Deployments: they were still at 0 after the rest came back on 2026-12-21, so etcd, the
+   scheduler, the controller-manager and kube-proxy couldn't be scraped (TargetDown and false
+   etcdMembersDown / etcdInsufficientMembers) until 2026-12-27. An app upgrade doesn't scale
+   them back up. Also set node-exporter to `spc_t` (README, "Node disk metrics").
 2. Do step 1 above. This cluster has no `longhorn-crypto-*` storage class; Prometheus and Grafana use
    plain `longhorn` here (they hold metrics, not client data).
 3. Install the agent with `namespace: cattle-monitoring-system`, `eso.enabled: false`,
