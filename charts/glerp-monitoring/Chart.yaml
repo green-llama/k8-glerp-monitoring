@@ -9,8 +9,8 @@ description: >
   production. Alert rules and alert delivery are in glerp-monitoring-agent. New sites are found
   by labelling their Service.
 type: application
-version: 3.0.0-rc.9
-appVersion: "3.0.0-rc.9"
+version: 3.0.0-rc.10
+appVersion: "3.0.0-rc.10"
 annotations:
   artifacthub.io/prerelease: "true"
   artifacthub.io/changes: |
@@ -24,6 +24,8 @@ annotations:
       description: "Log intake (ingest.*), off by default, for systems with no log store of their own: log writes only, a password per sender generated into Vault, a public name"
     - kind: changed
       description: "Log stores sized from dev's log volume: vlogs 50Gi (90 days), vlogs-audit 20Gi (365 days)"
+    - kind: changed
+      description: "victoriaMetrics.storage.size defaults to 20Gi (was 5Gi): 90 days of metrics used 3.9 GiB on dev, and volumes are sized at 1.5 to 2 times the expected use. Dev and production already run 20Gi volumes"
     - kind: changed
       description: "An upgrade that still sets moved or renamed values (alertmanager, emailDigest, vector, longhorn, karma.ingress, ...) stops and names them, instead of ignoring them"
     - kind: changed
