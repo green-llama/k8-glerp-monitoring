@@ -271,11 +271,20 @@ transforms:
       ev = remove!(ev, ["responseObject"])
       . = ev
       {{- if not $v.auditLog.keepSystemAccounts }}
-      # People only (vector.auditLog.keepSystemAccounts false): drop what a system account
-      # (system:*) did on its own behalf. Kept: people's requests, requests made for a person
-      # (impersonation, as Rancher does), and any refused request (401, 403) from any account.
+      # People only (vector.auditLog.keepSystemAccounts false): drop what controllers and
+      # nodes do on their own behalf. Kept:
+      # - accounts not named system:*, and requests made for a person (impersonation, as
+      #   Rancher does);
+      # - the node admin (system:admin, group system:masters: `sudo kubectl` on a server
+      #   node), except the API server's and RKE2's own identities in that group;
+      # - service-account tokens not bound to a pod (a token in someone's kubeconfig);
+      # - any refused request (401, 403).
+      user = string(.user.username) ?? ""
       code = int(.responseStatus.code) ?? 0
-      if starts_with(string(.user.username) ?? "", "system:") && !exists(.impersonatedUser) && code != 401 && code != 403 { abort }
+      masters = includes(array(.user.groups) ?? [], "system:masters") && !includes(["system:apiserver", "system:rke2-supervisor", "system:k3s-supervisor"], user)
+      podToken = exists(.user.extra."authentication.kubernetes.io/pod-name")
+      person = !starts_with(user, "system:") || exists(.impersonatedUser) || user == "system:admin" || masters || (starts_with(user, "system:serviceaccount:") && !podToken)
+      if !person && code != 401 && code != 403 { abort }
       {{- end }}
       .log_source = "k8s-audit"
       .cluster = {{ .Values.cluster.name | quote }}

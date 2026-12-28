@@ -137,9 +137,10 @@ vector:
   auditLog:
     enabled: true
     path: /var/lib/rancher/rke2/server/logs/audit.log   # present on control-plane nodes only
-    # false: send only people's requests, requests made for a person (impersonation, as
-    # Rancher does) and refused requests (401, 403) from any account; drop what system
-    # accounts (system:*) do on their own behalf. Harvester's own audit policy logs about
+    # false: send only people's requests (accounts not named system:*, impersonation as
+    # Rancher does, the node admin system:admin / system:masters, service-account tokens
+    # not bound to a pod) and refused requests (401, 403); drop what controllers and nodes
+    # do on their own behalf. Harvester's own audit policy logs about
     # 340,000 changes a day, every one by a controller or node (2026-12-28); the full log
     # stays in the cluster's own audit files.
     keepSystemAccounts: false
