@@ -24,11 +24,11 @@ annotations stay simple. The mount exclusion is set so node_filesystem_test.yaml
 are removed, non-JSON audit lines are dropped, SSH journal entries are trimmed, and customer
 namespaces and excluded containers are dropped. It also checks that the warnings-only
 containers lose their info lines (logrus, slog and klog formats) but keep warnings and errors,
-that other containers keep their info lines, and that terminal colour codes are removed. Render the config, then run the tests:
+that other containers keep their info lines, that terminal colour codes are removed, and that a heartbeat carries only its host and cluster. Render the config, then run the tests:
 
 ```bash
 mkdir -p /tmp/vt && cp tests/vector/vector_test.yaml /tmp/vt/
-helm template t . --set vector.enabled=true --set cluster.name=dev -s templates/vector.yaml \
+helm template t . --set vector.enabled=true --set vector.heartbeatSeconds=300 --set cluster.name=dev -s templates/vector.yaml \
   --set vector.sink.generalUrl=http://t-vlogs.glerp-monitoring.svc:9428 \
   --set vector.sink.auditUrl=http://t-vlogs-audit.glerp-monitoring.svc:9428 \
   | python3 -c 'import sys,yaml

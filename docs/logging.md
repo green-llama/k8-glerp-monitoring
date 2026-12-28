@@ -179,14 +179,16 @@ Each sender gets its own route, `https://<host>/<sender>/insert/elasticsearch/`,
 |---|---|
 | Writes only, to one store | Only that path answers, and it goes to `ingest.store` (`vlogs-audit`). Reading, other write paths and the general store give 404. |
 | A password per sender | Generated into production's Vault (`ingest-<sender>`, 32 characters); the route accepts only that sender's password. |
-| A sender can't pose as another cluster | Traefik sets `cluster=<sender>` on every event (VictoriaLogs' `VL-Extra-Fields` header). It overrides the event's own `cluster` field and any such header the sender sends. VictoriaLogs lets the `extra_fields` query argument override that header, so requests with it are refused (404). |
+| A sender can't pose as another cluster | Traefik sets `cluster=<sender>` on every event (VictoriaLogs' `VL-Extra-Fields` header), in the event and its stream label. It overrides the event's own `cluster` field and any such header the sender sends. VictoriaLogs lets the `extra_fields` query argument override that header, so requests with it are refused (404). |
+| A sender can't hide its events | Traefik forces the tenant (`AccountID: 0`, `ProjectID: 0`), the one production searches and alerts on; without that a sender could write into another tenant, unseen. VictoriaLogs' other options (`ignore_fields`, `_stream_fields`, `VL-Ignore-Fields`, `VL-Stream-Fields`) can't remove the forced `cluster` or change the tenant. `debug=1` makes VictoriaLogs drop the sender's own events, which only hides that sender, and the alert below catches it. |
+| A sender's logs stopping is noticed | Each sender's agent sends a heartbeat from every host every 5 minutes (`vector.heartbeatSeconds: 300`). `LogSenderSilent` (warning, email) fires when a sender has sent none for about 2 hours (`ingest.silentFor` after a 15-minute window without any): a long flood using up its rate budget, a broken Vector or an expired password. Needs `victoriaLogs.alerts.enabled`. |
 | Request rate | `ingest.rateLimit` (2 a second, bursts of 20) per sender, checked before the password, so a flood can't make Traefik check passwords. Over it: 429, and Vector retries. A flood without the password can delay that one sender by a second or two; the others aren't affected. |
 | Request size | `ingest.maxRequestBodyBytes` (10 MiB); over it: 413. |
 | Inside production | The store's NetworkPolicy already admits Traefik; nothing else changes. |
 
 The name is public (external-dns, Cloudflare DNS only, not proxied). An address filter wouldn't work, because Traefik sees node addresses, not callers'. Owner-accepted risk (2026-12-27): the remote logs share `vlogs-audit` with production's own, so a leaked password could write enough to make the store drop its oldest data. The rate and size limits bound how fast. The store's disk alerts say when it fills.
 
-Tested 2026-12-27 with Traefik v3.6.2 and VictoriaLogs v1.56.0: good writes stored with the forced `cluster`, plain and gzip; a body claiming `cluster=production` stored as its sender; `extra_fields`, plain or escaped, refused; wrong, missing or another sender's password 401; reading, `jsonline`, the old `/vlogs/insert` path and `..` paths 404; an oversized body 413; 20 of 40 simultaneous requests 429; ESO's htpasswd template checked against its password.
+Tested 2026-12-27 with Traefik v3.6.2 and VictoriaLogs v1.56.0: good writes stored with the forced `cluster`, plain and gzip; a body claiming `cluster=production` stored as its sender; `extra_fields`, plain or escaped, refused; `AccountID` / `ProjectID` headers and argument, `ignore_fields` and `VL-Ignore-Fields`, and `_stream_fields` / `VL-Stream-Fields` without `cluster` all stored in tenant 0 with the forced `cluster`; wrong, missing or another sender's password 401; reading, `jsonline`, the old `/vlogs/insert` path and `..` paths 404; an oversized body 413; 20 of 40 simultaneous requests 429; ESO's htpasswd template checked against its password; vmalert (v1.159.0) accepts the `LogSenderSilent` rules, whose query returns a row only for a sender without heartbeats.
 
 **On each sender** (the agent, already installed there):
 
@@ -199,6 +201,7 @@ Tested 2026-12-27 with Traefik v3.6.2 and VictoriaLogs v1.56.0: good writes stor
    ```yaml
    vector:
      enabled: true
+     heartbeatSeconds: 300
      sink:
        auditUrl: https://ingest.greenllama.tech/<sender>
        basicAuthSecret: glerp-ingest

@@ -301,6 +301,9 @@ ingest:
   # write (owner-accepted risk, 2026-12-27: the remote logs share vlogs-audit with this cluster's).
   rateLimit: {average: 2, burst: 20}   # requests a second
   maxRequestBodyBytes: 10485760        # 10 MiB a request (413 over it)
+  # LogSenderSilent (needs victoriaLogs.alerts.enabled, and vector.heartbeatSeconds in each
+  # sender's agent): a sender's heartbeats missing in a 15-minute window, for this long more.
+  silentFor: 1h45m
 
 # ── Server hardware: iDRAC over SNMPv3 (production) ──────────────────────────
 # The SNMPv3 user and password are generated into Vault; set them on each iDRAC once

@@ -220,3 +220,22 @@ tests:
               assert_eq!(.responseCode, 201)
               assert_eq!(.timestamp, "2026-12-24T00:00:00Z")
               assert_eq!(.message, "POST /v3/tokens by u-abc12")
+
+  - name: heartbeat (vector.heartbeatSeconds) names its host and cluster, nothing else
+    inputs:
+      - insert_at: heartbeat_shape
+        type: log
+        log_fields:
+          message: "vector heartbeat"
+          service: vector
+    outputs:
+      - extract_from: heartbeat_shape
+        conditions:
+          - type: vrl
+            source: |
+              assert_eq!(.message, "vector heartbeat")
+              assert_eq!(.log_source, "heartbeat")
+              assert_eq!(.cluster, "dev")
+              assert_eq!(.host, "testnode")
+              assert!(is_timestamp(.timestamp))
+              assert!(!exists(.service))

@@ -178,6 +178,15 @@ sources:
     include: [{{ $v.auditLog.path | quote }}]
     read_from: beginning
   {{- end }}
+  {{- if $v.heartbeatSeconds }}
+  # One event per host every heartbeatSeconds, so the receiving cluster can tell a quiet
+  # sender from one whose logs stopped arriving (glerp-monitoring's LogSenderSilent).
+  src_heartbeat:
+    type: demo_logs
+    format: shuffle
+    lines: ["vector heartbeat"]
+    interval: {{ $v.heartbeatSeconds }}
+  {{- end }}
   {{- if $v.journald.enabled }}
   src_auth:
     type: journald
@@ -269,6 +278,19 @@ transforms:
       name = string(.objectRef.name) ?? ""
       .message = join([string(.verb) ?? "?", string(.objectRef.resource) ?? "?", ns + "/" + name, "by", string(.user.username) ?? "?"], " ")
   {{- end }}
+  {{- if $v.heartbeatSeconds }}
+  heartbeat_shape:
+    type: remap
+    inputs: [src_heartbeat]
+    source: |
+      . = {
+        "message": "vector heartbeat",
+        "timestamp": now(),
+        "host": get_env_var("VECTOR_SELF_NODE_NAME") ?? "unknown",
+        "log_source": "heartbeat",
+        "cluster": {{ .Values.cluster.name | quote }}
+      }
+  {{- end }}
   {{- if $v.journald.enabled }}
   auth_shape:
     type: remap
@@ -300,7 +322,7 @@ sinks:
   {{- end }}
   to_audit:
     type: elasticsearch
-    inputs: [rancher_audit_shape{{ if $v.auditLog.enabled }}, audit_shape{{ end }}{{ if $v.journald.enabled }}, auth_shape{{ end }}]
+    inputs: [rancher_audit_shape{{ if $v.auditLog.enabled }}, audit_shape{{ end }}{{ if $v.journald.enabled }}, auth_shape{{ end }}{{ if $v.heartbeatSeconds }}, heartbeat_shape{{ end }}]
     endpoints: [{{ printf "%s/insert/elasticsearch/" (trimSuffix "/" $audit) | quote }}]
     api_version: v8
     compression: gzip

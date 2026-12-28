@@ -45,6 +45,25 @@ data:
               summary: "{{ "{{" }} $labels.user {{ "}}" }} {{ "{{" }} $labels.verb {{ "}}" }} {{ "{{" }} $labels.resource {{ "}}" }} in {{ "{{" }} $labels.namespace {{ "}}" }} ({{ "{{" }} $labels.cluster {{ "}}" }})"
               description: "A person (not a system account) changed Secrets or permissions {{ "{{" }} $value {{ "}}" }} time(s) in one 15-minute window. Check it matches a Change Management task. The alert stays open {{ $kff }} after the last change."
       {{- end }}
+      {{- if .Values.ingest.enabled }}
+      # Each intake sender's agent sends a heartbeat from every host every 5 minutes
+      # (vector.heartbeatSeconds). A 15-minute window with none, for ingest.silentFor more, means
+      # the sender's logs aren't arriving: Vector down, its password wrong or expired, or the
+      # sender's rate budget used up by a flood.
+      - name: logs.intake
+        type: vlogs
+        interval: 15m
+        rules:
+          {{- range $s := .Values.ingest.senders }}
+          - alert: LogSenderSilent
+            expr: '{log_source="heartbeat", cluster="{{ $s }}"} | stats count() as heartbeats | filter heartbeats:<1'
+            for: {{ $.Values.ingest.silentFor }}
+            labels: {severity: warning, alert_type: logging, cluster: {{ $s | quote }}}
+            annotations:
+              summary: "No logs from {{ $s }} through the log intake"
+              description: "No heartbeat from {{ $s }}'s Vector for about {{ $.Values.ingest.silentFor }} plus 15 minutes, so its audit and sign-in logs aren't arriving either. Check its Vector pods (cattle-monitoring-system), its glerp-ingest password, and 429 answers from the intake (a flood uses up the sender's rate budget). Search: {log_source=\"heartbeat\", cluster=\"{{ $s }}\"}"
+          {{- end }}
+      {{- end }}
       {{- with .Values.victoriaLogs.alerts.rules }}
       {{- toYaml . | nindent 6 }}
       {{- end }}
@@ -70,6 +89,9 @@ spec:
         app.kubernetes.io/instance: {{ .Release.Name }}
       annotations:
         checksum/rules: {{ toYaml .Values.victoriaLogs.alerts | sha256sum }}
+        {{- if .Values.ingest.enabled }}
+        checksum/intake: {{ toYaml (list .Values.ingest.senders .Values.ingest.silentFor) | sha256sum }}
+        {{- end }}
     spec:
       automountServiceAccountToken: false
       securityContext:

@@ -21,6 +21,12 @@ agent's Vector uses):
 - Every event gets cluster=<sender>, set by Traefik in the VL-Extra-Fields header, which overrides
   the event's own cluster field and any VL-Extra-Fields header the sender sends. VictoriaLogs lets
   the extra_fields query argument override that header, so requests with it are refused (404).
+  The tenant headers are forced too (AccountID 0, ProjectID 0). The other VictoriaLogs options a
+  sender can pass (ignore_fields, _stream_fields, _msg_field, _time_field, debug) can't remove the
+  forced cluster or reach another tenant: tested with VictoriaLogs v1.56.0 (docs/logging.md).
+- Each sender's agent sends a heartbeat from every host every 5 minutes; LogSenderSilent
+  (vmalert-logs.yaml) fires when a sender's heartbeats stop: a long flood, a broken Vector or an
+  expired password.
 - At most ingest.rateLimit requests a second per sender, checked before the password so a flood
   can't make Traefik check passwords, and at most ingest.maxRequestBodyBytes per request (413).
 A public name, published by external-dns like every other route: Traefik here sees node addresses,
@@ -70,6 +76,10 @@ spec:
   headers:
     customRequestHeaders:
       VL-Extra-Fields: "cluster={{ $s }}"
+      # The tenant production searches and alerts on: without these a sender could write into
+      # another tenant (AccountID / ProjectID headers), where nothing reads, unseen.
+      AccountID: "0"
+      ProjectID: "0"
 {{- end }}
 ---
 apiVersion: traefik.io/v1alpha1
