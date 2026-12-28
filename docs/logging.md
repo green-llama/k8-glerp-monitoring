@@ -71,7 +71,7 @@ What that means for the volumes:
 
 Measured on dev, 2026-12-26 to 27, with agent rc.9's filters: `vlogs` grows about 23 MiB a day, so 90 days is about 2 GiB; `vlogs-audit` held 1.1 MiB. Both stores are far larger than that, which is harmless on Longhorn's thin volumes; shrinking would mean a new volume and losing the logs in it. Size the audit store again once the API audit log (G-10 part 1) is on.
 
-After a week, check how full each volume is (Grafana, Disks dashboard, or `kubectl -n glerp-monitoring exec glerp-monitoring-vlogs-0 -- df -h /data`). If a volume needs more room, expand its PVC; Longhorn supports that. `victoriaLogs.stores[].size` only applies to new volumes.
+After a week, check how full each volume is (Grafana, Disks dashboard, or `kubelet_volume_stats_used_bytes{persistentvolumeclaim=~"data-glerp-monitoring-vlogs.*"}` in Prometheus; the VictoriaLogs image has no `df`). If a volume needs more room, expand its PVC; Longhorn supports that. `victoriaLogs.stores[].size` only applies to new volumes.
 
 ## Log alerts
 
