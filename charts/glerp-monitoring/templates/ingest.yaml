@@ -4,28 +4,85 @@
 {{- end }}
 {{- $host := required "ingest.host is required" .Values.ingest.host }}
 {{- $ns := .Values.namespace }}
+{{- $in := .Values.ingest }}
+{{- $storeNames := list }}{{ range .Values.victoriaLogs.stores }}{{ $storeNames = append $storeNames .name }}{{ end }}
+{{- if not (has $in.store $storeNames) }}
+{{- fail (printf "ingest.store %q is not one of victoriaLogs.stores (%s)" $in.store (join ", " $storeNames)) }}
+{{- end }}
+{{- if not $in.senders }}
+{{- fail "ingest.senders is empty: list the cluster.name of each system that sends" }}
+{{- end }}
 {{- /*
 Log intake for systems that keep no log store of their own (the Rancher management cluster,
-Harvester): /<store>/insert/... into this cluster's VictoriaLogs stores. Nothing can be read
-through it. HTTPS with basic auth: one generated password per sender (eso-ingest.yaml).
-
-A public name, published by external-dns like every other route. The passwords are the
-protection: Traefik here can't tell callers apart by address (its Service uses
-externalTrafficPolicy Cluster), so an address filter would not work, and hiding the name
-would not stop anyone who sends it to the public address.
+Harvester). One route per sender, at https://<host>/<sender>/insert/elasticsearch/ (the path the
+agent's Vector uses):
+- Writes only, into one store (ingest.store); nothing can be read, and no other path answers.
+- The sender's own password (eso-ingest.yaml), generated into this cluster's Vault.
+- Every event gets cluster=<sender>, set by Traefik in the VL-Extra-Fields header, which overrides
+  the event's own cluster field and any VL-Extra-Fields header the sender sends. VictoriaLogs lets
+  the extra_fields query argument override that header, so requests with it are refused (404).
+- At most ingest.rateLimit requests a second per sender, checked before the password so a flood
+  can't make Traefik check passwords, and at most ingest.maxRequestBodyBytes per request (413).
+A public name, published by external-dns like every other route: Traefik here sees node addresses,
+not callers' (externalTrafficPolicy Cluster), so an address filter would not work.
 */}}
+{{- range $s := $in.senders }}
+{{- if not (regexMatch "^[a-z0-9]([a-z0-9-]*[a-z0-9])?$" $s) }}
+{{- fail (printf "ingest.senders: %q must be a cluster.name of lower-case letters, digits and hyphens" $s) }}
+{{- end }}
 ---
 apiVersion: traefik.io/v1alpha1
 kind: Middleware
 metadata:
-  name: {{ .Release.Name }}-ingest-auth
+  name: {{ $.Release.Name }}-ingest-{{ $s }}-limit
+  namespace: {{ $ns }}
+  labels:
+    {{- include "glerp-monitoring.labels" $ | nindent 4 }}
+spec:
+  rateLimit:
+    average: {{ $in.rateLimit.average }}
+    burst: {{ $in.rateLimit.burst }}
+    period: 1s
+    # One bucket for this sender: every caller looks like a node address here.
+    sourceCriterion:
+      requestHost: true
+---
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: {{ $.Release.Name }}-ingest-{{ $s }}-auth
+  namespace: {{ $ns }}
+  labels:
+    {{- include "glerp-monitoring.labels" $ | nindent 4 }}
+spec:
+  basicAuth:
+    secret: {{ $.Release.Name }}-ingest-{{ $s }}-htpasswd
+    removeHeader: true
+---
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: {{ $.Release.Name }}-ingest-{{ $s }}-fields
+  namespace: {{ $ns }}
+  labels:
+    {{- include "glerp-monitoring.labels" $ | nindent 4 }}
+spec:
+  headers:
+    customRequestHeaders:
+      VL-Extra-Fields: "cluster={{ $s }}"
+{{- end }}
+---
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: {{ .Release.Name }}-ingest-size
   namespace: {{ $ns }}
   labels:
     {{- include "glerp-monitoring.labels" . | nindent 4 }}
 spec:
-  basicAuth:
-    secret: {{ .Release.Name }}-ingest-htpasswd
-    removeHeader: true
+  buffering:
+    maxRequestBodyBytes: {{ int64 $in.maxRequestBodyBytes }}
+    memRequestBodyBytes: 2097152
 ---
 apiVersion: traefik.io/v1alpha1
 kind: Middleware
@@ -36,7 +93,7 @@ metadata:
     {{- include "glerp-monitoring.labels" . | nindent 4 }}
 spec:
   stripPrefixRegex:
-    regex: ["^/[a-z-]+"]
+    regex: ["^/[a-z0-9-]+"]
 ---
 apiVersion: traefik.io/v1alpha1
 kind: IngressRoute
@@ -55,14 +112,17 @@ metadata:
 spec:
   entryPoints: [{{ .Values.ingressEntrypoint }}]
   routes:
-    {{- range $store := .Values.victoriaLogs.stores }}
-    - match: Host(`{{ $host }}`) && PathPrefix(`/{{ $store.name }}/insert/`)
+    {{- range $s := $in.senders }}
+    - match: Host(`{{ $host }}`) && PathPrefix(`/{{ $s }}/insert/elasticsearch/`) && !QueryRegexp(`extra_fields`, `.*`)
       kind: Rule
       middlewares:
-        - {name: {{ $.Release.Name }}-ingest-auth, namespace: {{ $ns }}}
+        - {name: {{ $.Release.Name }}-ingest-{{ $s }}-limit, namespace: {{ $ns }}}
+        - {name: {{ $.Release.Name }}-ingest-{{ $s }}-auth, namespace: {{ $ns }}}
+        - {name: {{ $.Release.Name }}-ingest-size, namespace: {{ $ns }}}
         - {name: {{ $.Release.Name }}-ingest-strip, namespace: {{ $ns }}}
+        - {name: {{ $.Release.Name }}-ingest-{{ $s }}-fields, namespace: {{ $ns }}}
       services:
-        - {name: {{ $.Release.Name }}-{{ $store.name }}, namespace: {{ $ns }}, port: 9428}
+        - {name: {{ $.Release.Name }}-{{ $in.store }}, namespace: {{ $ns }}, port: 9428}
     {{- end }}
   tls:
     secretName: {{ .Values.tlsSecretName }}

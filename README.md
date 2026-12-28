@@ -321,7 +321,7 @@ Optional, each off by default:
   (`victoriaLogs.ui.hosts`) is VictoriaLogs' own UI behind the Google sign-in. A NetworkPolicy per
   store admits only this namespace (Vector, the log alerts) and Traefik (`victoriaLogs.networkPolicy`).
   [docs/logging.md](docs/logging.md)
-- **Log intake** (`ingest.*`): log writes only, for systems with no log store of their own.
+- **Log intake** (`ingest.*`): log writes only, into one store, for systems with no log store of their own: a route and password per sender, a forced `cluster` field, and rate and size limits ([docs/logging.md](docs/logging.md#log-intake)).
 - **iDRAC hardware alerts** (`snmpExporter.*`, production): [docs/idrac-snmp.md](docs/idrac-snmp.md)
 
 Each route this chart makes is a Traefik IngressRoute in `ingressNamespace` (traefik-system). Like

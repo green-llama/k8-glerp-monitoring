@@ -10,7 +10,7 @@ Harvester runs our RKE2 clusters as virtual machines, so a problem in Harvester 
 | Who gets alerts: email, Telegram for outages | Harvester's own Alertmanager | the agent's AlertmanagerConfig, with receiver Secrets made by hand (no Vault on Harvester) ([1](#1-alerts)) |
 | Review, acknowledge, defer | Harvester's Alertmanager (silences) | through the Harvester UI's monitoring pages |
 | Metric history and dashboards | Harvester's own Prometheus and Grafana | the storage dashboards imported there; nothing sent to production ([2](#2-metrics)) |
-| Logs | audit and sign-in logs only, to production's log intake | Harvester's logging add-on ([3](#3-logs)) |
+| Logs | audit and sign-in logs only, to production's log intake | the agent's Vector, audit only ([3](#3-logs)) |
 
 Harvester's alerts then don't depend on production, and nothing but a few audit lines crosses to it. Harvester has no dead-man switch of its own: production's ([dead-man-switch.md](dead-man-switch.md)) covers a site-wide failure, and Harvester runs at the same site.
 
@@ -134,15 +134,7 @@ The earlier plan, a remote write of a named list to production's VictoriaMetrics
 
 ## 3. Logs
 
-PROJ-0033 card f15eg3qhjs. **Check 0.6 (2026-12-24): the `rancher-logging` add-on is disabled.** So this starts with enabling it (Harvester UI: Advanced, Add-ons). That runs a log collector on each host, and is its own Change Management task.
-
-Recommended: only audit and sign-in logs (host SSH and sudo, Harvester's API audit log), to production's log intake:
-- On production, glerp-monitoring's `ingest` turned on with the sender `harvester`. Its password is generated into production's Vault (`ingest-harvester`).
-- Harvester's logging add-on (the Logging Operator, `cattle-logging-system`) sends with its HTTP output, as JSON lines, to `https://<intake host>/vlogs-audit/insert/jsonline`.
-- The query string carries VictoriaLogs' field settings (`_msg_field`, `_time_field`, `_stream_fields`).
-- It signs in as `harvester`, and adds a `cluster` field set to `harvester`, so log alerts name it.
-
-General host logs stay on Harvester. Which streams the add-on can collect depends on check 0.6. The ClusterFlow and ClusterOutput get written and tested after the decision.
+PROJ-0033 card f15eg3qhjs, under its own change task. Only audit and sign-in logs, into production's `vlogs-audit` through the log intake ([logging.md](logging.md#log-intake)): sign-ins from the hosts' journal (SSH, sudo), and Kubernetes' API audit log if Harvester writes one. The agent already installed here sends them with its Vector (audit only), so Harvester's logging add-on (`rancher-logging`, disabled, check 0.6) stays off and one collector is used everywhere. Every event is stored with `cluster=harvester`, set by the intake. General host logs stay on Harvester.
 
 ## 4. After each Harvester upgrade
 

@@ -3,39 +3,37 @@
 One generated password per sender, kept in this cluster's Vault at <path>/ingest-<sender>
 (property password). The htpasswd Secret for the intake route is built from them. A sender
 has no Vault of its own (the Rancher management cluster, Harvester): it gets its password once,
-as a Secret made by hand (README, "Log intake").
+as a Secret made by hand (docs/logging.md, "Log intake").
 */}}
 {{- range $s := .Values.ingest.senders }}
 ---
 {{ include "glerp-monitoring.generatedSecret" (dict "ctx" $ "name" (printf "ingest-%s" $s) "property" "password" "length" 32 "digits" 8) }}
 {{- end }}
+{{- range $s := .Values.ingest.senders }}
 ---
 apiVersion: external-secrets.io/v1
 kind: ExternalSecret
 metadata:
-  name: {{ .Release.Name }}-ingest-htpasswd
-  namespace: {{ .Values.namespace }}
+  name: {{ $.Release.Name }}-ingest-{{ $s }}-htpasswd
+  namespace: {{ $.Values.namespace }}
   labels:
-    {{- include "glerp-monitoring.labels" . | nindent 4 }}
+    {{- include "glerp-monitoring.labels" $ | nindent 4 }}
 spec:
-  refreshInterval: {{ .Values.eso.refreshInterval }}
-  secretStoreRef: {kind: ClusterSecretStore, name: {{ .Values.eso.readStore }}}
+  refreshInterval: {{ $.Values.eso.refreshInterval }}
+  secretStoreRef: {kind: ClusterSecretStore, name: {{ $.Values.eso.readStore }}}
   target:
-    name: {{ .Release.Name }}-ingest-htpasswd
+    name: {{ $.Release.Name }}-ingest-{{ $s }}-htpasswd
     creationPolicy: Owner
     template:
       engineVersion: v2
       data:
-        # Traefik basicAuth: one "user:bcrypt-hash" line per sender.
-        users: |
-          {{- range $s := .Values.ingest.senders }}
-          {{ printf "{{ htpasswd %q (index . %q) \"bcrypt\" }}" $s $s }}
-          {{- end }}
+        # Traefik basicAuth: this sender's "user:bcrypt-hash" line only, so its route accepts
+        # no other sender's password.
+        users: {{ printf "{{ htpasswd %q .password \"bcrypt\" }}" $s | quote }}
   data:
-    {{- range $s := .Values.ingest.senders }}
-    - secretKey: {{ $s }}
+    - secretKey: password
       remoteRef:
         key: {{ include "glerp-monitoring.vaultKey" (dict "ctx" $ "name" (printf "ingest-%s" $s)) }}
         property: password
-    {{- end }}
+{{- end }}
 {{- end }}

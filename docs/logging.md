@@ -160,14 +160,52 @@ Examples (LogsQL; pick the time range at the top of the page):
 - `{log_source="k8s", namespace="velero"} error`: Velero errors
 - `{log_source="k8s-audit"} objectRef.resource:secrets -user.username:~"^system:"`: Secret access by people (once the audit log is on)
 
-## Systems without a log store
+## Log intake
 
-The Rancher management cluster and Harvester have no log store, and none is planned there. Decided (owner, 2026-12-27): they send audit and sign-in logs only, to production, through the log intake. Not set up yet; its own change task, after their alerts:
-- On production, glerp-monitoring's `ingest`: log writes only, at a public name, with a password per sender generated into production's Vault.
-- On the sender, the agent with `vector.sink.auditUrl: https://<intake host>/vlogs-audit`, `basicAuthSecret`, and no `generalUrl`.
-- Harvester's own Logging Operator could send the same way, with an HTTP output ([harvester.md](harvester.md)).
+The Rancher management cluster and Harvester have no log store, and none is planned there. Decided (owner, 2026-12-27): they send audit and sign-in logs only, into production's `vlogs-audit`, through glerp-monitoring's log intake (`ingest.*`, off by default). General logs stay on each system. Set up under its own change task.
 
-General pod logs from those systems stay where they are. Nothing is set up until that decision is made.
+**On production** (glerp-monitoring values):
+
+```yaml
+ingest:
+  enabled: true
+  host: ingest.greenllama.tech
+  senders: [rancher, harvester]     # each sender's cluster.name
+```
+
+Each sender gets its own route, `https://<host>/<sender>/insert/elasticsearch/`, the path the agent's Vector uses:
+
+| Control | How |
+|---|---|
+| Writes only, to one store | Only that path answers, and it goes to `ingest.store` (`vlogs-audit`). Reading, other write paths and the general store give 404. |
+| A password per sender | Generated into production's Vault (`ingest-<sender>`, 32 characters); the route accepts only that sender's password. |
+| A sender can't pose as another cluster | Traefik sets `cluster=<sender>` on every event (VictoriaLogs' `VL-Extra-Fields` header). It overrides the event's own `cluster` field and any such header the sender sends. VictoriaLogs lets the `extra_fields` query argument override that header, so requests with it are refused (404). |
+| Request rate | `ingest.rateLimit` (2 a second, bursts of 20) per sender, checked before the password, so a flood can't make Traefik check passwords. Over it: 429, and Vector retries. A flood without the password can delay that one sender by a second or two; the others aren't affected. |
+| Request size | `ingest.maxRequestBodyBytes` (10 MiB); over it: 413. |
+| Inside production | The store's NetworkPolicy already admits Traefik; nothing else changes. |
+
+The name is public (external-dns, Cloudflare DNS only, not proxied). An address filter wouldn't work, because Traefik sees node addresses, not callers'. Owner-accepted risk (2026-12-27): the remote logs share `vlogs-audit` with production's own, so a leaked password could write enough to make the store drop its oldest data. The rate and size limits bound how fast. The store's disk alerts say when it fills.
+
+Tested 2026-12-27 with Traefik v3.6.2 and VictoriaLogs v1.56.0: good writes stored with the forced `cluster`, plain and gzip; a body claiming `cluster=production` stored as its sender; `extra_fields`, plain or escaped, refused; wrong, missing or another sender's password 401; reading, `jsonline`, the old `/vlogs/insert` path and `..` paths 404; an oversized body 413; 20 of 40 simultaneous requests 429; ESO's htpasswd template checked against its password.
+
+**On each sender** (the agent, already installed there):
+
+1. Its password, from production's Vault into a Secret made by hand, in the agent's namespace. Run it on a workstation that has both:
+   ```bash
+   S=harvester   # or rancher
+   vault kv get -field=password secret/glerp-monitoring/ingest-$S | kubectl --kubeconfig <sender kubeconfig> -n cattle-monitoring-system create secret generic glerp-ingest --from-literal=username=$S --from-file=password=/dev/stdin
+   ```
+2. Agent values:
+   ```yaml
+   vector:
+     enabled: true
+     sink:
+       auditUrl: https://ingest.greenllama.tech/<sender>
+       basicAuthSecret: glerp-ingest
+       generalUrl: ''
+   ```
+
+**Rotating a sender's password** (yearly with the other credentials, and at once if it may have leaked): delete `secret/glerp-monitoring/ingest-<sender>` in production's Vault. ESO's PushSecret generates a new one at its next refresh, and the route's ExternalSecret reads it at its own: up to two `eso.refreshInterval`s (2 hours by default). To do it at once, add the annotation `force-sync=$(date +%s)` (with `--overwrite`) to PushSecret `glerp-monitoring-push-ingest-<sender>`, then to ExternalSecret `glerp-monitoring-ingest-<sender>-htpasswd`. Then replace the sender's `glerp-ingest` Secret (step 1) and restart its Vector. Vector keeps the logs on disk meanwhile.
 
 ## Checks after install
 
