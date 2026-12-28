@@ -280,13 +280,16 @@ transforms:
       # - service-account tokens not bound to a pod (a token in someone's kubeconfig), and
       #   Rancher's per-user accounts (cattle-impersonation-system:cattle-impersonation-<user>:
       #   how Rancher 2.14 acts for a person on a downstream cluster, seen on Harvester);
+      # - accounts in vector.auditLog.keepAccounts (on Harvester, its own API's account,
+      #   which makes the changes asked for in Harvester's UI);
       # - any refused request (401, 403).
       user = string(.user.username) ?? ""
       code = int(.responseStatus.code) ?? 0
       masters = includes(array(.user.groups) ?? [], "system:masters") && !includes(["system:apiserver", "system:rke2-supervisor", "system:k3s-supervisor"], user)
       podToken = exists(.user.extra."authentication.kubernetes.io/pod-name")
       rancherUser = starts_with(user, "system:serviceaccount:cattle-impersonation-system:cattle-impersonation-")
-      person = !starts_with(user, "system:") || exists(.impersonatedUser) || user == "system:admin" || masters || rancherUser || (starts_with(user, "system:serviceaccount:") && !podToken)
+      keep = includes({{ toJson (toStrings ($v.auditLog.keepAccounts | default list)) }}, user)
+      person = !starts_with(user, "system:") || exists(.impersonatedUser) || user == "system:admin" || masters || rancherUser || keep || (starts_with(user, "system:serviceaccount:") && !podToken)
       if !person && code != 401 && code != 403 { abort }
       {{- end }}
       .log_source = "k8s-audit"

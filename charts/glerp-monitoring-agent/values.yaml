@@ -144,6 +144,11 @@ vector:
     # 340,000 changes a day, every one by a controller or node (2026-12-28); the full log
     # stays in the cluster's own audit files.
     keepSystemAccounts: false
+    # System accounts whose requests are kept anyway. On Harvester:
+    # [system:serviceaccount:harvester-system:harvester], the account Harvester's API uses for
+    # the changes asked for in its UI (VMs, volumes, images, SSH keys); about 5,000 events a
+    # day there. The person is in Rancher's audit log when Harvester is opened through Rancher.
+    keepAccounts: []
   journald:
     enabled: true
     # Syslog facilities read from each node's journal: auth (4) and authpriv (10), the lines

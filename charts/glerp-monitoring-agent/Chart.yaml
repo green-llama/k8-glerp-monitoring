@@ -8,8 +8,8 @@ description: >
   alert delivery (email, Telegram for outages, the daily email, the dead-man ping), and Vector
   for the cluster's logs.
 type: application
-version: 1.0.0-rc.13
-appVersion: "1.0.0-rc.13"
+version: 1.0.0-rc.14
+appVersion: "1.0.0-rc.14"
 annotations:
   artifacthub.io/prerelease: "true"
   artifacthub.io/changes: |
@@ -21,6 +21,8 @@ annotations:
       description: "vector.heartbeatSeconds (default 0, off): one heartbeat event per host into the audit store, for a sender to another cluster's log intake, whose LogSenderSilent alert (glerp-monitoring 3.0.0-rc.13) fires when they stop"
     - kind: added
       description: "vector.auditLog.keepSystemAccounts (default false): from the Kubernetes API audit log, Vector sends only people's requests: accounts not named system:*, requests made for a person through impersonation (the message names the person), the node admin (system:admin and other system:masters members, except the API server's and RKE2's own), service-account tokens not bound to a pod (a token in someone's kubeconfig), Rancher's per-user accounts (cattle-impersonation-<user>, how Rancher acts for a person on Harvester; the message names the user), and refused requests (401, 403); what controllers and nodes do on their own behalf stays in the cluster's audit files. Harvester's own policy logs about 340,000 controller changes a day"
+    - kind: added
+      description: "vector.auditLog.keepAccounts (default empty): system accounts whose API audit events are kept anyway. On Harvester, its own API's account (system:serviceaccount:harvester-system:harvester), which makes the changes asked for in Harvester's UI; the person is in Rancher's audit log when Harvester is opened through Rancher"
     - kind: added
       description: "alerts.nodeFilesystemExcludeMountpoints (regex, default empty): mount points the node filesystem space alerts skip. On Harvester, its Longhorn disks (/var/lib/harvester/(extra-disks|defaultdisk).*), which the Longhorn disk alerts already cover at their own thresholds. Before, the node disk alert also covered them and was critical at 90 %"
     - kind: changed

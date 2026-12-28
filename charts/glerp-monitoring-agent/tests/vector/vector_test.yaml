@@ -123,6 +123,18 @@ tests:
             source: |
               assert_eq!(.message, "update virtualmachines default/vm1 by u-74rsk via Rancher")
               assert_eq!(.user.username, "system:serviceaccount:cattle-impersonation-system:cattle-impersonation-u-74rsk")
+  - name: account in vector.auditLog.keepAccounts is kept (Harvester's API, pod-bound token)
+    inputs:
+      - insert_at: audit_shape
+        type: log
+        log_fields:
+          message: '{"kind":"Event","level":"Metadata","verb":"create","user":{"username":"system:serviceaccount:harvester-system:harvester","groups":["system:serviceaccounts"],"extra":{"authentication.kubernetes.io/pod-name":["harvester-1"]}},"objectRef":{"resource":"keypairs","namespace":"default","name":"k1"},"responseStatus":{"code":201},"requestReceivedTimestamp":"2026-12-28T00:00:00.000000Z"}'
+    outputs:
+      - extract_from: audit_shape
+        conditions:
+          - type: vrl
+            source: |
+              assert_eq!(.message, "create keypairs default/k1 by system:serviceaccount:harvester-system:harvester")
   - name: node (kubelet) is dropped
     inputs:
       - insert_at: audit_shape

@@ -28,7 +28,7 @@ that other containers keep their info lines, that terminal colour codes are remo
 
 ```bash
 mkdir -p /tmp/vt && cp tests/vector/vector_test.yaml /tmp/vt/
-helm template t . --set vector.enabled=true --set vector.heartbeatSeconds=300 --set cluster.name=dev -s templates/vector.yaml \
+helm template t . --set vector.enabled=true --set vector.heartbeatSeconds=300 --set 'vector.auditLog.keepAccounts={system:serviceaccount:harvester-system:harvester}' --set cluster.name=dev -s templates/vector.yaml \
   --set vector.sink.generalUrl=http://t-vlogs.glerp-monitoring.svc:9428 \
   --set vector.sink.auditUrl=http://t-vlogs-audit.glerp-monitoring.svc:9428 \
   | python3 -c 'import sys,yaml
