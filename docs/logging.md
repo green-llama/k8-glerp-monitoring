@@ -209,6 +209,7 @@ Tested 2026-12-27 with Traefik v3.6.2 and VictoriaLogs v1.56.0: good writes stor
        basicAuthSecret: glerp-ingest
        generalUrl: ''
    ```
+   In Rancher's Apps values editor, change these keys inside the `vector:` section that is already there; don't add a second `vector:` block. Rancher sends every key the second block leaves out as null, so the upgrade fails with `spec.template.spec.containers[0].image: Required value` (Harvester, 2026-12-28), and the journal and audit-log settings would be lost too.
 
 **Rotating a sender's password** (yearly with the other credentials, and at once if it may have leaked): delete `secret/glerp-monitoring/ingest-<sender>` in production's Vault. ESO's PushSecret generates a new one at its next refresh, and the route's ExternalSecret reads it at its own: up to two `eso.refreshInterval`s (2 hours by default). To do it at once, add the annotation `force-sync=$(date +%s)` (with `--overwrite`) to PushSecret `glerp-monitoring-push-ingest-<sender>`, then to ExternalSecret `glerp-monitoring-ingest-<sender>-htpasswd`. Then replace the sender's `glerp-ingest` Secret (step 1) and restart its Vector. Vector keeps the logs on disk meanwhile.
 
