@@ -211,7 +211,20 @@ Tested 2026-12-27 with Traefik v3.6.2 and VictoriaLogs v1.56.0: good writes stor
    ```
    In Rancher's Apps values editor, change these keys inside the `vector:` section that is already there; don't add a second `vector:` block. Rancher sends every key the second block leaves out as null, so the upgrade fails with `spec.template.spec.containers[0].image: Required value` (Harvester, 2026-12-28), and the journal and audit-log settings would be lost too. Rancher keeps those nulls for the next Edit/Upgrade; to recover, replace the whole `vector:` section with every key written out (the chart's `vector:` defaults with the changes above).
 
-**Rotating a sender's password** (yearly with the other credentials, and at once if it may have leaked): delete `secret/glerp-monitoring/ingest-<sender>` in production's Vault. ESO's PushSecret generates a new one at its next refresh, and the route's ExternalSecret reads it at its own: up to two `eso.refreshInterval`s (2 hours by default). To do it at once, add the annotation `force-sync=$(date +%s)` (with `--overwrite`) to PushSecret `glerp-monitoring-push-ingest-<sender>`, then to ExternalSecret `glerp-monitoring-ingest-<sender>-htpasswd`. Then replace the sender's `glerp-ingest` Secret (step 1) and restart its Vector. Vector keeps the logs on disk meanwhile.
+**Rotating a sender's password** (yearly with the other credentials, and at once if it may have leaked). Do it in one sitting, in this order. A sender whose password is refused (401) drops what it sends instead of keeping it (management cluster, 2026-12-28), so the sender is paused while the password changes:
+
+1. Pause the sender's Vector. Its pods stop, and each host keeps its read position (journal cursor, file offsets) in `/var/lib/vector`:
+   ```bash
+   kubectl -n cattle-monitoring-system patch ds glerp-monitoring-agent-vector --type merge -p '{"spec":{"template":{"spec":{"nodeSelector":{"glerp-monitoring/paused":"true"}}}}}' --request-timeout=10s
+   ```
+2. On production: delete `secret/glerp-monitoring/ingest-<sender>` in Vault. Then make ESO act at once rather than at its next refresh (up to two `eso.refreshInterval`s, 2 hours by default): add the annotation `force-sync=$(date +%s)` (with `--overwrite`) to PushSecret `glerp-monitoring-push-ingest-<sender>`, check that the Vault entry is back, then do the same to ExternalSecret `glerp-monitoring-ingest-<sender>-htpasswd`.
+3. On the sender: delete the `glerp-ingest` Secret and make it again with the new password (step 1 above).
+4. Resume. Vector starts with the new password and sends what was logged during the pause, from where it stopped:
+   ```bash
+   kubectl -n cattle-monitoring-system patch ds glerp-monitoring-agent-vector --type json -p '[{"op":"remove","path":"/spec/template/spec/nodeSelector"}]' --request-timeout=10s
+   ```
+
+What a pause can still lose: the heartbeats it skips (harmless; LogSenderSilent waits 1 h 45 min), the logs of a Rancher pod deleted during the pause, and on the management nodes, whose journal is kept in memory, the journal of a node restarted during the pause. Don't leave a sender paused longer than the rotation takes. Skipping the pause loses the sender's events from step 2 until step 3.
 
 ## Checks after install
 
