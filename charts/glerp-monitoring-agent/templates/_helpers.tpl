@@ -277,13 +277,16 @@ transforms:
       #   Rancher does);
       # - the node admin (system:admin, group system:masters: `sudo kubectl` on a server
       #   node), except the API server's and RKE2's own identities in that group;
-      # - service-account tokens not bound to a pod (a token in someone's kubeconfig);
+      # - service-account tokens not bound to a pod (a token in someone's kubeconfig), and
+      #   Rancher's per-user accounts (cattle-impersonation-system:cattle-impersonation-<user>:
+      #   how Rancher 2.14 acts for a person on a downstream cluster, seen on Harvester);
       # - any refused request (401, 403).
       user = string(.user.username) ?? ""
       code = int(.responseStatus.code) ?? 0
       masters = includes(array(.user.groups) ?? [], "system:masters") && !includes(["system:apiserver", "system:rke2-supervisor", "system:k3s-supervisor"], user)
       podToken = exists(.user.extra."authentication.kubernetes.io/pod-name")
-      person = !starts_with(user, "system:") || exists(.impersonatedUser) || user == "system:admin" || masters || (starts_with(user, "system:serviceaccount:") && !podToken)
+      rancherUser = starts_with(user, "system:serviceaccount:cattle-impersonation-system:cattle-impersonation-")
+      person = !starts_with(user, "system:") || exists(.impersonatedUser) || user == "system:admin" || masters || rancherUser || (starts_with(user, "system:serviceaccount:") && !podToken)
       if !person && code != 401 && code != 403 { abort }
       {{- end }}
       .log_source = "k8s-audit"
@@ -294,6 +297,9 @@ transforms:
       name = string(.objectRef.name) ?? ""
       who = string(.user.username) ?? "?"
       if exists(.impersonatedUser) { who = (string(.impersonatedUser.username) ?? "?") + " via " + who }
+      if starts_with(who, "system:serviceaccount:cattle-impersonation-system:cattle-impersonation-") {
+        who = replace(who, "system:serviceaccount:cattle-impersonation-system:cattle-impersonation-", "") + " via Rancher"
+      }
       .message = join([string(.verb) ?? "?", string(.objectRef.resource) ?? "?", ns + "/" + name, "by", who], " ")
   {{- end }}
   {{- if $v.heartbeatSeconds }}

@@ -110,6 +110,19 @@ tests:
           - type: vrl
             source: |
               assert_eq!(.message, "patch configmaps kube-system/c1 by system:serviceaccount:ns1:claude-dev-sa")
+  - name: Rancher per-user account (Rancher 2.14 acting for a person) is kept and names the person, even with a pod-bound token
+    inputs:
+      - insert_at: audit_shape
+        type: log
+        log_fields:
+          message: '{"kind":"Event","level":"Metadata","verb":"update","user":{"username":"system:serviceaccount:cattle-impersonation-system:cattle-impersonation-u-74rsk","groups":["system:serviceaccounts"],"extra":{"authentication.kubernetes.io/pod-name":["x"]}},"objectRef":{"resource":"virtualmachines","namespace":"default","name":"vm1"},"responseStatus":{"code":200},"requestReceivedTimestamp":"2026-12-28T00:00:00.000000Z"}'
+    outputs:
+      - extract_from: audit_shape
+        conditions:
+          - type: vrl
+            source: |
+              assert_eq!(.message, "update virtualmachines default/vm1 by u-74rsk via Rancher")
+              assert_eq!(.user.username, "system:serviceaccount:cattle-impersonation-system:cattle-impersonation-u-74rsk")
   - name: node (kubelet) is dropped
     inputs:
       - insert_at: audit_shape
