@@ -127,6 +127,8 @@ Each store has a 512Mi memory request and a 2Gi limit. A store back from an outa
 
 The API audit log exists only if the cluster writes one. That is SOC 2 G-10 part 1: the RKE2 audit policy, rolled out on its own. Until then the audit file source finds nothing, and `{log_source="k8s-audit"}` stays empty.
 
+Only people's part of it is sent (`vector.auditLog.keepSystemAccounts: false`, the default): requests by accounts not named `system:*`, requests made for a person through impersonation (as Rancher does; the message reads `by <person> via <account>`), and refused requests (401, 403) from any account. What controllers and nodes do on their own behalf is dropped; it stays in the cluster's own audit files. Harvester's own audit policy logs about 340,000 changes a day, every one by a system account (measured 2026-12-28), which would otherwise fill the audit store with controller noise.
+
 ## The log search page
 
 One hostname per store (`victoriaLogs.ui.hosts`), behind the Google sign-in (`victoriaLogs.ui.middlewares`, default `google-mfa`):

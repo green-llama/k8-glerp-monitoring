@@ -20,6 +20,8 @@ annotations:
     - kind: added
       description: "vector.heartbeatSeconds (default 0, off): one heartbeat event per host into the audit store, for a sender to another cluster's log intake, whose LogSenderSilent alert (glerp-monitoring 3.0.0-rc.13) fires when they stop"
     - kind: added
+      description: "vector.auditLog.keepSystemAccounts (default false): from the Kubernetes API audit log, Vector sends only people's requests, requests made for a person through impersonation (the message names the person) and refused requests (401, 403); what system accounts do on their own behalf stays in the cluster's audit files. Harvester's own policy logs about 340,000 controller changes a day"
+    - kind: added
       description: "alerts.nodeFilesystemExcludeMountpoints (regex, default empty): mount points the node filesystem space alerts skip. On Harvester, its Longhorn disks (/var/lib/harvester/(extra-disks|defaultdisk).*), which the Longhorn disk alerts already cover at their own thresholds. Before, the node disk alert also covered them and was critical at 90 %"
     - kind: changed
       description: "alertmanager.telegram.chatId is checked: anything but a whole number (brackets, spaces, an @ name) fails with a clear message, instead of a server-side apply error on install. An unquoted ID is now written as an integer, not in exponent form"

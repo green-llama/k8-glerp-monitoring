@@ -27,6 +27,39 @@ tests:
         type: log
         log_fields: {message: "not json"}
     no_outputs_from: [audit_shape]
+  - name: audit event by a system account on its own behalf is dropped (keepSystemAccounts false)
+    inputs:
+      - insert_at: audit_shape
+        type: log
+        log_fields:
+          message: '{"kind":"Event","level":"Metadata","verb":"patch","user":{"username":"system:serviceaccount:harvester-system:kubevirt-operator"},"objectRef":{"resource":"kubevirts","namespace":"harvester-system","name":"kubevirt"},"responseStatus":{"code":200},"requestReceivedTimestamp":"2026-12-28T00:00:00.000000Z"}'
+    no_outputs_from: [audit_shape]
+  - name: audit event made for a person through impersonation is kept and names the person
+    inputs:
+      - insert_at: audit_shape
+        type: log
+        log_fields:
+          message: '{"kind":"Event","level":"Metadata","verb":"delete","user":{"username":"system:serviceaccount:cattle-system:rancher"},"impersonatedUser":{"username":"u-abc12"},"objectRef":{"resource":"virtualmachines","namespace":"default","name":"vm1"},"responseStatus":{"code":200},"requestReceivedTimestamp":"2026-12-28T00:00:00.000000Z"}'
+    outputs:
+      - extract_from: audit_shape
+        conditions:
+          - type: vrl
+            source: |
+              assert_eq!(.message, "delete virtualmachines default/vm1 by u-abc12 via system:serviceaccount:cattle-system:rancher")
+              assert_eq!(.impersonatedUser.username, "u-abc12")
+  - name: refused request by a system account is kept
+    inputs:
+      - insert_at: audit_shape
+        type: log
+        log_fields:
+          message: '{"kind":"Event","level":"Metadata","verb":"create","user":{"username":"system:serviceaccount:default:default"},"objectRef":{"resource":"clusterrolebindings","name":"x"},"responseStatus":{"code":403},"requestReceivedTimestamp":"2026-12-28T00:00:00.000000Z"}'
+    outputs:
+      - extract_from: audit_shape
+        conditions:
+          - type: vrl
+            source: |
+              assert_eq!(.responseStatus.code, 403)
+              assert_eq!(.message, "create clusterrolebindings /x by system:serviceaccount:default:default")
   - name: journald SSH entry is reduced to a few fields
     inputs:
       - insert_at: auth_shape

@@ -270,13 +270,22 @@ transforms:
       ev = remove!(ev, ["requestObject"])
       ev = remove!(ev, ["responseObject"])
       . = ev
+      {{- if not $v.auditLog.keepSystemAccounts }}
+      # People only (vector.auditLog.keepSystemAccounts false): drop what a system account
+      # (system:*) did on its own behalf. Kept: people's requests, requests made for a person
+      # (impersonation, as Rancher does), and any refused request (401, 403) from any account.
+      code = int(.responseStatus.code) ?? 0
+      if starts_with(string(.user.username) ?? "", "system:") && !exists(.impersonatedUser) && code != 401 && code != 403 { abort }
+      {{- end }}
       .log_source = "k8s-audit"
       .cluster = {{ .Values.cluster.name | quote }}
       .host = get_env_var("VECTOR_SELF_NODE_NAME") ?? "unknown"
       .timestamp = .requestReceivedTimestamp
       ns = string(.objectRef.namespace) ?? ""
       name = string(.objectRef.name) ?? ""
-      .message = join([string(.verb) ?? "?", string(.objectRef.resource) ?? "?", ns + "/" + name, "by", string(.user.username) ?? "?"], " ")
+      who = string(.user.username) ?? "?"
+      if exists(.impersonatedUser) { who = (string(.impersonatedUser.username) ?? "?") + " via " + who }
+      .message = join([string(.verb) ?? "?", string(.objectRef.resource) ?? "?", ns + "/" + name, "by", who], " ")
   {{- end }}
   {{- if $v.heartbeatSeconds }}
   heartbeat_shape:
