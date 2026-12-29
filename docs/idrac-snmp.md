@@ -75,6 +75,8 @@ vault kv get -field=password secret/glerp-monitoring/idrac-snmp-password; echo
 
 Never put the credentials in values, cards or evidence files.
 
+A server built with only one power supply reports critical (power supply redundancy lost) until its iDRAC's power supply redundancy policy is set to not redundant. Set that, rather than silencing the alert. ds620-1 was cleared this way on 2026-12-29.
+
 With `racadm` on iDRAC7 and 8, set the user's password right after its name: the iDRAC refuses a privilege for a user with no password.
 
 If one iDRAC keeps failing with `incoming packet is not authentic` in the snmp-exporter log while the others work, its SNMPv3 keys don't match the password. Setting the password again and restarting the SNMP agent, or a soft reset of the iDRAC, didn't fix it on an R620 (iDRAC7, 2.65.65.65) on 2026-12-29. Removing the user and adding it again in the next empty slot did.
