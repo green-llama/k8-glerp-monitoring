@@ -38,12 +38,12 @@ data:
         interval: 15m
         rules:
           - alert: SecretsOrPermissionsChangedByPerson
-            expr: '{log_source="k8s-audit"} objectRef.resource:in(secrets,roles,rolebindings,clusterroles,clusterrolebindings) verb:in(create,update,patch,delete) -user.username:~"^system:" | rename user.username as user, objectRef.resource as resource, objectRef.namespace as namespace | stats by (cluster, user, verb, resource, namespace) count() as events'
+            expr: '{log_source="k8s-audit"} person:=true objectRef.resource:in(secrets,roles,rolebindings,clusterroles,clusterrolebindings) verb:in(create,update,patch,delete,deletecollection) | rename objectRef.resource as resource, objectRef.namespace as namespace | stats by (cluster, actor, verb, resource, namespace) count() as events'
             keep_firing_for: {{ $kff | quote }}
             labels: {severity: info, alert_type: security}
             annotations:
-              summary: "{{ "{{" }} $labels.user {{ "}}" }} {{ "{{" }} $labels.verb {{ "}}" }} {{ "{{" }} $labels.resource {{ "}}" }} in {{ "{{" }} $labels.namespace {{ "}}" }} ({{ "{{" }} $labels.cluster {{ "}}" }})"
-              description: "A person (not a system account) changed Secrets or permissions {{ "{{" }} $value {{ "}}" }} time(s) in one 15-minute window. Check it matches a Change Management task. The alert stays open {{ $kff }} after the last change."
+              summary: "{{ "{{" }} $labels.actor {{ "}}" }} {{ "{{" }} $labels.verb {{ "}}" }} {{ "{{" }} $labels.resource {{ "}}" }} in {{ "{{" }} $labels.namespace {{ "}}" }} ({{ "{{" }} $labels.cluster {{ "}}" }})"
+              description: "A person (directly, through Rancher, as the node admin, or with a personal token) changed Secrets or permissions {{ "{{" }} $value {{ "}}" }} time(s) in one 15-minute window. Check it matches a Change Management task. The alert stays open {{ $kff }} after the last change."
       {{- end }}
       {{- if .Values.ingest.enabled }}
       # Each intake sender's agent sends a heartbeat from every host every 5 minutes

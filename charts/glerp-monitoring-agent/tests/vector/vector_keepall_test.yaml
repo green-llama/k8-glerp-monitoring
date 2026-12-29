@@ -1,0 +1,56 @@
+# Tests for RKE2 clusters with GLerp's minimal audit policy (vector.auditLog.keepSystemAccounts
+# true): every event is sent, and person/actor still tell people from controllers.
+tests:
+  - name: keepSystemAccounts true - a controller's Secret change is kept, person false, no actor
+    inputs:
+      - insert_at: audit_shape
+        type: log
+        log_fields:
+          message: '{"kind":"Event","level":"Metadata","verb":"update","user":{"username":"system:serviceaccount:external-secrets:external-secrets","groups":["system:serviceaccounts"],"extra":{"authentication.kubernetes.io/pod-name":["eso-1"]}},"objectRef":{"resource":"secrets","namespace":"ns1","name":"s1"},"responseStatus":{"code":200},"requestReceivedTimestamp":"2026-12-29T00:00:00.000000Z"}'
+    outputs:
+      - extract_from: audit_shape
+        conditions:
+          - type: vrl
+            source: |
+              assert_eq!(.person, false)
+              assert!(!exists(.actor))
+              assert_eq!(.log_source, "k8s-audit")
+  - name: keepSystemAccounts true - Rancher's cattle account is kept, person false
+    inputs:
+      - insert_at: audit_shape
+        type: log
+        log_fields:
+          message: '{"kind":"Event","level":"Metadata","verb":"create","user":{"username":"system:serviceaccount:cattle-system:cattle","groups":["system:serviceaccounts"]},"objectRef":{"resource":"rolebindings","namespace":"ns1","name":"rb1"},"responseStatus":{"code":201},"requestReceivedTimestamp":"2026-12-29T00:00:00.000000Z"}'
+    outputs:
+      - extract_from: audit_shape
+        conditions:
+          - type: vrl
+            source: |
+              assert_eq!(.person, false)
+  - name: keepSystemAccounts true - a person through Rancher is person true with actor
+    inputs:
+      - insert_at: audit_shape
+        type: log
+        log_fields:
+          message: '{"kind":"Event","level":"Metadata","verb":"patch","user":{"username":"system:serviceaccount:cattle-impersonation-system:cattle-impersonation-u-74rsk","groups":["system:serviceaccounts"]},"impersonatedUser":{"username":"u-74rsk"},"objectRef":{"resource":"configmaps","namespace":"ns1","name":"c1"},"responseStatus":{"code":200},"requestReceivedTimestamp":"2026-12-29T00:00:00.000000Z"}'
+    outputs:
+      - extract_from: audit_shape
+        conditions:
+          - type: vrl
+            source: |
+              assert_eq!(.person, true)
+              assert_eq!(.actor, "u-74rsk")
+  - name: keepSystemAccounts true - bodies are still removed
+    inputs:
+      - insert_at: audit_shape
+        type: log
+        log_fields:
+          message: '{"kind":"Event","level":"Metadata","verb":"update","user":{"username":"system:node:n1","groups":["system:nodes"]},"objectRef":{"resource":"secrets","namespace":"ns1","name":"s1"},"responseStatus":{"code":200},"requestObject":{"data":{"pw":"c2VjcmV0"}},"responseObject":{"x":1},"requestReceivedTimestamp":"2026-12-29T00:00:00.000000Z"}'
+    outputs:
+      - extract_from: audit_shape
+        conditions:
+          - type: vrl
+            source: |
+              assert!(!exists(.requestObject))
+              assert!(!exists(.responseObject))
+              assert_eq!(.person, false)

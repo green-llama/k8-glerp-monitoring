@@ -8,11 +8,13 @@ description: >
   alert delivery (email, Telegram for outages, the daily email, the dead-man ping), and Vector
   for the cluster's logs.
 type: application
-version: 1.0.0-rc.15
-appVersion: "1.0.0-rc.15"
+version: 1.0.0-rc.16
+appVersion: "1.0.0-rc.16"
 annotations:
   artifacthub.io/prerelease: "true"
   artifacthub.io/changes: |
+    - kind: added
+      description: "Every Kubernetes API audit event gets person (true or false) and, for a person, actor (the person's name: the impersonated user, the Rancher user id for Rancher's per-user accounts, else the account), whatever vector.auditLog.keepSystemAccounts is set to. glerp-monitoring 3.0.0-rc.15's SecretsOrPermissionsChangedByPerson reads them, so it now covers people working through Rancher, sudo kubectl on a node and personal kubeconfig tokens. New vector.auditLog.notPeople (default Rancher's own cattle account): accounts never counted as people when acting for themselves. Upgrade this chart before glerp-monitoring 3.0.0-rc.15"
     - kind: added
       description: "First release: the per-cluster rules, monitors and Vector from glerp-monitoring 2.7.0, and this cluster's own alert delivery (email by severity, Telegram for outages, the daily email and weekly check, the dead-man ping), with receiver Secrets from the cluster's Vault through ESO or made by hand where there is no Vault. Every alert carries the cluster label from cluster.name, which is required. docs/upgrade-3.0.0.md"
     - kind: added

@@ -38,6 +38,8 @@ docker run --rm -e VECTOR_SELF_NODE_NAME=testnode -v /tmp/vt:/v:ro,z timberio/ve
 docker run --rm -e VECTOR_SELF_NODE_NAME=testnode -v /tmp/vt:/v:ro,z timberio/vector:0.64.0-debian validate --no-environment /v/vector.yaml
 ```
 
+`vector_keepall_test.yaml` covers the RKE2 setting `vector.auditLog.keepSystemAccounts=true` (every event sent, `person` and `actor` still set). Render again with `--set vector.auditLog.keepSystemAccounts=true` into another folder and run it the same way.
+
 Render with `cluster.name=dev` and no `vector.sink.basicAuthSecret`; the tests expect both.
 
 An audit-only sender (no `generalUrl`, with `basicAuthSecret`) has no pod-log transforms, so

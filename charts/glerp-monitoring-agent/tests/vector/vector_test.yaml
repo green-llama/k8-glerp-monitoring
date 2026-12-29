@@ -142,6 +142,105 @@ tests:
         log_fields:
           message: '{"kind":"Event","level":"Metadata","verb":"patch","user":{"username":"system:node:ds620-0","groups":["system:nodes","system:authenticated"]},"objectRef":{"resource":"configmaps","namespace":"kube-system","name":"c1"},"responseStatus":{"code":200},"requestReceivedTimestamp":"2026-12-28T00:00:00.000000Z"}'
     no_outputs_from: [audit_shape]
+  - name: person fields - a person signed in directly gets person true and actor
+    inputs:
+      - insert_at: audit_shape
+        type: log
+        log_fields:
+          message: '{"kind":"Event","level":"Metadata","verb":"update","user":{"username":"u-abc12"},"objectRef":{"resource":"secrets","namespace":"ns1","name":"s1"},"responseStatus":{"code":200},"requestReceivedTimestamp":"2026-12-29T00:00:00.000000Z"}'
+    outputs:
+      - extract_from: audit_shape
+        conditions:
+          - type: vrl
+            source: |
+              assert_eq!(.person, true)
+              assert_eq!(.actor, "u-abc12")
+  - name: person fields - Rancher per-user account, actor is the Rancher user
+    inputs:
+      - insert_at: audit_shape
+        type: log
+        log_fields:
+          message: '{"kind":"Event","level":"Metadata","verb":"create","user":{"username":"system:serviceaccount:cattle-impersonation-system:cattle-impersonation-u-74rsk","groups":["system:serviceaccounts"],"extra":{"authentication.kubernetes.io/pod-name":["x"]}},"impersonatedUser":{"username":"u-74rsk"},"objectRef":{"resource":"rolebindings","namespace":"ns1","name":"rb1"},"responseStatus":{"code":201},"requestReceivedTimestamp":"2026-12-29T00:00:00.000000Z"}'
+    outputs:
+      - extract_from: audit_shape
+        conditions:
+          - type: vrl
+            source: |
+              assert_eq!(.person, true)
+              assert_eq!(.actor, "u-74rsk")
+  - name: person fields - Rancher per-user account without impersonatedUser, actor is the stripped id
+    inputs:
+      - insert_at: audit_shape
+        type: log
+        log_fields:
+          message: '{"kind":"Event","level":"Metadata","verb":"delete","user":{"username":"system:serviceaccount:cattle-impersonation-system:cattle-impersonation-u-74rsk","groups":["system:serviceaccounts"]},"objectRef":{"resource":"secrets","namespace":"ns1","name":"s1"},"responseStatus":{"code":200},"requestReceivedTimestamp":"2026-12-29T00:00:00.000000Z"}'
+    outputs:
+      - extract_from: audit_shape
+        conditions:
+          - type: vrl
+            source: |
+              assert_eq!(.person, true)
+              assert_eq!(.actor, "u-74rsk")
+  - name: person fields - node admin (sudo kubectl) gets actor system:admin
+    inputs:
+      - insert_at: audit_shape
+        type: log
+        log_fields:
+          message: '{"kind":"Event","level":"Metadata","verb":"patch","user":{"username":"system:admin","groups":["system:masters","system:authenticated"]},"objectRef":{"resource":"clusterroles","name":"cr1"},"responseStatus":{"code":200},"requestReceivedTimestamp":"2026-12-29T00:00:00.000000Z"}'
+    outputs:
+      - extract_from: audit_shape
+        conditions:
+          - type: vrl
+            source: |
+              assert_eq!(.person, true)
+              assert_eq!(.actor, "system:admin")
+  - name: person fields - personal kubeconfig token gets the account as actor
+    inputs:
+      - insert_at: audit_shape
+        type: log
+        log_fields:
+          message: '{"kind":"Event","level":"Metadata","verb":"create","user":{"username":"system:serviceaccount:glerp-alerting-dev:claude-alerting-sa","groups":["system:serviceaccounts"]},"objectRef":{"resource":"secrets","namespace":"glerp-alerting-dev","name":"s1"},"responseStatus":{"code":201},"requestReceivedTimestamp":"2026-12-29T00:00:00.000000Z"}'
+    outputs:
+      - extract_from: audit_shape
+        conditions:
+          - type: vrl
+            source: |
+              assert_eq!(.person, true)
+              assert_eq!(.actor, "system:serviceaccount:glerp-alerting-dev:claude-alerting-sa")
+  - name: notPeople - Rancher's cattle account acting for itself is not a person (dropped)
+    inputs:
+      - insert_at: audit_shape
+        type: log
+        log_fields:
+          message: '{"kind":"Event","level":"Metadata","verb":"create","user":{"username":"system:serviceaccount:cattle-system:cattle","groups":["system:serviceaccounts"]},"objectRef":{"resource":"rolebindings","namespace":"ns1","name":"rb1"},"responseStatus":{"code":201},"requestReceivedTimestamp":"2026-12-29T00:00:00.000000Z"}'
+    no_outputs_from: [audit_shape]
+  - name: notPeople - Rancher's cattle account impersonating a person is that person
+    inputs:
+      - insert_at: audit_shape
+        type: log
+        log_fields:
+          message: '{"kind":"Event","level":"Metadata","verb":"update","user":{"username":"system:serviceaccount:cattle-system:cattle","groups":["system:serviceaccounts"]},"impersonatedUser":{"username":"u-xyz"},"objectRef":{"resource":"secrets","namespace":"ns1","name":"s1"},"responseStatus":{"code":200},"requestReceivedTimestamp":"2026-12-29T00:00:00.000000Z"}'
+    outputs:
+      - extract_from: audit_shape
+        conditions:
+          - type: vrl
+            source: |
+              assert_eq!(.person, true)
+              assert_eq!(.actor, "u-xyz")
+              assert_eq!(.message, "update secrets ns1/s1 by u-xyz via system:serviceaccount:cattle-system:cattle")
+  - name: person fields - refused request by a pod's account is kept, person false, no actor
+    inputs:
+      - insert_at: audit_shape
+        type: log
+        log_fields:
+          message: '{"kind":"Event","level":"Metadata","verb":"create","user":{"username":"system:serviceaccount:default:default","extra":{"authentication.kubernetes.io/pod-name":["p1"]}},"objectRef":{"resource":"secrets","namespace":"default","name":"x"},"responseStatus":{"code":403},"requestReceivedTimestamp":"2026-12-29T00:00:00.000000Z"}'
+    outputs:
+      - extract_from: audit_shape
+        conditions:
+          - type: vrl
+            source: |
+              assert_eq!(.person, false)
+              assert!(!exists(.actor))
   - name: journald SSH entry is reduced to a few fields
     inputs:
       - insert_at: auth_shape
