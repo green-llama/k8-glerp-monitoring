@@ -34,7 +34,8 @@ prometheusRuleLabels:
 grafana:
   dashboardLabel: "1"
   datasourceLabel: "1"
-  # All nine dashboards (uptime, storage, security) appear in one unified folder.
+  # The uptime and security dashboards appear in this folder; the storage dashboards come
+  # with glerp-monitoring-agent into the same folder.
   folderName: "GLerp Monitoring"
   # Rancher Monitoring watches cattle-dashboards for dashboards.
   dashboardNamespace: cattle-dashboards

@@ -4,7 +4,8 @@ Rancher Monitoring's Grafana sidecar watches for ConfigMaps with the label
 grafana_dashboard="1" and auto-imports them. Dashboards appear in Grafana
 within ~60 seconds of this ConfigMap being created — no Grafana restart needed.
 
-All nine dashboards (4 uptime + 5 storage) are embedded from files/dashboards/.
+The four uptime dashboards are embedded from files/dashboards/. The storage dashboards
+are in glerp-monitoring-agent (3.0.0-rc.14), so every cluster has the same ones.
 The security dashboard is in a separate ConfigMap (grafana-security-dashboard-configmap.yaml)
 because it requires Helm template expression processing for the report server URL.
 */ -}}
@@ -35,13 +36,3 @@ data:
     {{ .Files.Get "files/dashboards/internet-connectivity.json" | replace "__MAINTENANCE_ADMIN_LINK__" $maintLink | nindent 4 }}
   customer-sla-report.json: |-
     {{ .Files.Get "files/dashboards/customer-sla-report.json" | replace "__MAINTENANCE_ADMIN_LINK__" $maintLink | nindent 4 }}
-  glerp-storage-fleet.json: |-
-    {{ .Files.Get "files/dashboards/glerp-storage-fleet.json" | nindent 4 }}
-  glerp-storage-customer.json: |-
-    {{ .Files.Get "files/dashboards/glerp-storage-customer.json" | nindent 4 }}
-  glerp-storage-namespaces.json: |-
-    {{ .Files.Get "files/dashboards/glerp-storage-namespaces.json" | nindent 4 }}
-  glerp-storage-growth.json: |-
-    {{ .Files.Get "files/dashboards/glerp-storage-growth.json" | nindent 4 }}
-  glerp-storage-disks.json: |-
-    {{ .Files.Get "files/dashboards/glerp-storage-disks.json" | nindent 4 }}

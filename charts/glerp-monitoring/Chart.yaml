@@ -9,11 +9,13 @@ description: >
   production. Alert rules and alert delivery are in glerp-monitoring-agent. New sites are found
   by labelling their Service.
 type: application
-version: 3.0.0-rc.13
-appVersion: "3.0.0-rc.13"
+version: 3.0.0-rc.14
+appVersion: "3.0.0-rc.14"
 annotations:
   artifacthub.io/prerelease: "true"
   artifacthub.io/changes: |
+    - kind: changed
+      description: "The storage dashboards (Cluster Overview, Namespace Breakdown, Customer Report, Capacity Planning, Disks) moved to glerp-monitoring-agent 1.0.0-rc.15, so every cluster has the same ones. This chart keeps the uptime and security dashboards. Upgrade this chart before the agent"
     - kind: security
       description: "Log intake (ingest.*, off by default): one route per sender at /<sender>/insert/elasticsearch/, writing only to ingest.store (vlogs-audit), with the sender's own password, cluster=<sender> forced on every event (requests with VictoriaLogs' extra_fields argument refused), the tenant forced to 0 (AccountID, ProjectID), per-sender rate (ingest.rateLimit) and size (ingest.maxRequestBodyBytes) limits, and LogSenderSilent when a sender's heartbeats stop (ingest.silentFor). Before, any sender could write to every store and set any cluster field. ingest.senders now names each sender's cluster.name: [rancher, harvester]"
       description: "The security report server's route now requires the sign-in (reportServer.middlewares, default google-mfa, plus its /_oauth callback); the chart refuses to render the route without one. Before, the route had no sign-in and the kube-bench and ZAP reports were open to the internet. A NetworkPolicy admits only this namespace and Traefik, and the user everyone is signed in as can only upload and read (no admin, delete, rename, share or execute). FileBrowser pinned to v2.63.23 by digest"

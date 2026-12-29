@@ -8,7 +8,7 @@ logs: nothing is sent between dev and production.
 
 | Chart | Installed on | What |
 |---|---|---|
-| **glerp-monitoring** (this README) | dev and production | site probes and SLA, VictoriaMetrics, dashboards, customer storage alerts, security scans, Maintenance Admin, Karma, the log stores with log alerts and the log search page, iDRAC hardware alerts |
+| **glerp-monitoring** (this README) | dev and production | site probes and SLA, VictoriaMetrics, uptime dashboards, customer storage alerts, security scans, Maintenance Admin, Karma, the log stores with log alerts and the log search page, iDRAC hardware alerts |
 | [glerp-monitoring-agent](https://github.com/green-llama/helm-charts/tree/main/charts/glerp-monitoring-agent) | every cluster | storage, backup and node alert rules; the cluster's own alert delivery (email, Telegram for outages, daily email, the dead-man ping); Vector for the cluster's logs |
 
 Upgrading from 2.x: [docs/upgrade-3.0.0.md](https://github.com/green-llama/k8-glerp-monitoring/blob/main/docs/upgrade-3.0.0.md). Rollout: [docs/rollout.md](https://github.com/green-llama/k8-glerp-monitoring/blob/main/docs/rollout.md).
@@ -584,6 +584,8 @@ live rancher-monitoring configuration.
 ---
 
 ## Disks dashboard
+
+The storage dashboards (this one, Capacity Planning, Cluster Overview, Namespace Breakdown, Customer Report) come with glerp-monitoring-agent since 3.0.0-rc.14 / agent 1.0.0-rc.15, so every cluster, Harvester and the Rancher management cluster included, shows storage the same way. They read VictoriaMetrics here, and the cluster's own Prometheus where there is none.
 
 `GLerp Storage — Disks` shows how full each Longhorn disk really is, now and over time:
 - **Disk use now:** one bar per disk, fullest first. Amber from 80 %, red from 90 %.

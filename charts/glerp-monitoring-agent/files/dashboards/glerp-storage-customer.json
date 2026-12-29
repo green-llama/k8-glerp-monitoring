@@ -65,7 +65,8 @@
             ]
           },
           "unit": "bytes",
-          "mappings": []
+          "mappings": [],
+          "noValue": "Not on this cluster"
         }
       },
       "gridPos": {
@@ -119,7 +120,8 @@
             ]
           },
           "unit": "bytes",
-          "mappings": []
+          "mappings": [],
+          "noValue": "Not on this cluster"
         }
       },
       "gridPos": {
@@ -138,7 +140,7 @@
         "graphMode": "none",
         "textMode": "auto"
       },
-      "description": "The effective storage quota for this customer's MinIO tenant \u2014 the total capacity available for business file uploads. Backed by DirectPV direct-attached NVMe drives. When MinIO Used approaches this limit, new file uploads will begin failing across all GLerp document types. Contact the infrastructure team to expand the MinIO pool before reaching 95% utilization.",
+      "description": "The effective storage quota for this customer's MinIO tenant — the total capacity available for business file uploads. Backed by DirectPV direct-attached NVMe drives. When MinIO Used approaches this limit, new file uploads will begin failing across all GLerp document types. Contact the infrastructure team to expand the MinIO pool before reaching 95% utilization.",
       "targets": [
         {
           "datasource": {
@@ -183,7 +185,8 @@
           "unit": "percentunit",
           "min": 0,
           "max": 1,
-          "mappings": []
+          "mappings": [],
+          "noValue": "Not on this cluster"
         }
       },
       "gridPos": {
@@ -202,7 +205,7 @@
         "showThresholdLabels": false,
         "showThresholdMarkers": true
       },
-      "description": "Percentage of the customer's MinIO quota currently consumed by uploaded business files. Yellow warning fires at 80% \u2014 begin planning capacity expansion. Red critical fires at 95% \u2014 immediate action required to prevent upload failures that will block document creation across all GLerp modules.",
+      "description": "Percentage of the customer's MinIO quota currently consumed by uploaded business files. Yellow warning fires at 80% — begin planning capacity expansion. Red critical fires at 95% — immediate action required to prevent upload failures that will block document creation across all GLerp modules.",
       "targets": [
         {
           "datasource": {
@@ -237,7 +240,8 @@
             ]
           },
           "unit": "short",
-          "mappings": []
+          "mappings": [],
+          "noValue": "Not on this cluster"
         }
       },
       "gridPos": {
@@ -284,7 +288,8 @@
             "lineWidth": 2,
             "fillOpacity": 15
           },
-          "unit": "bytes"
+          "unit": "bytes",
+          "noValue": "Not on this cluster"
         },
         "overrides": [
           {
@@ -366,7 +371,7 @@
         "type": "prometheus",
         "uid": "${datasource}"
       },
-      "description": "Actual bytes written to the MariaDB database volume. MariaDB is the core of GLerp \u2014 it stores every business record: sales and purchase orders, invoices, payments, journal entries, chart of accounts, customer and supplier master data, stock movements and valuation, manufacturing BOMs, HR records, leave allocations, payroll slips, and all system configuration. Storage grows with each transaction, report run, or configuration change. Unusual growth may indicate large binary attachments stored directly in the database, long audit trail retention, or high transaction volume. Storage class: longhorn-crypto-mariadb-rwo.",
+      "description": "Actual bytes written to the MariaDB database volume. MariaDB is the core of GLerp — it stores every business record: sales and purchase orders, invoices, payments, journal entries, chart of accounts, customer and supplier master data, stock movements and valuation, manufacturing BOMs, HR records, leave allocations, payroll slips, and all system configuration. Storage grows with each transaction, report run, or configuration change. Unusual growth may indicate large binary attachments stored directly in the database, long audit trail retention, or high transaction volume. Storage class: longhorn-crypto-mariadb-rwo.",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -548,7 +553,7 @@
         "type": "prometheus",
         "uid": "${datasource}"
       },
-      "description": "Actual bytes written to the GLerp filesystem volume. This RWX (ReadWriteMany) Longhorn volume holds everything outside the database: site configuration files, installed custom apps and their assets, print format templates, letterhead images, report definitions exported as files, and the ERPNext public/private file storage tree. ERPNext natively stores file attachments here, however GLerp is configured with DFP S3 Storage \u2014 any client documents saved to Home or Home/Attachments (both private and public) are automatically offloaded to the customer's MinIO tenant rather than written to this volume. As a result, this volume grows primarily from system and application data rather than client document uploads; client files appear in the MinIO usage above. Unusual growth on this volume typically indicates custom app installations, large print format assets, or system-generated files not covered by the S3 offload policy. Storage class: longhorn-crypto-rwm.",
+      "description": "Actual bytes written to the GLerp filesystem volume. This RWX (ReadWriteMany) Longhorn volume holds everything outside the database: site configuration files, installed custom apps and their assets, print format templates, letterhead images, report definitions exported as files, and the ERPNext public/private file storage tree. ERPNext natively stores file attachments here, however GLerp is configured with DFP S3 Storage — any client documents saved to Home or Home/Attachments (both private and public) are automatically offloaded to the customer's MinIO tenant rather than written to this volume. As a result, this volume grows primarily from system and application data rather than client document uploads; client files appear in the MinIO usage above. Unusual growth on this volume typically indicates custom app installations, large print format assets, or system-generated files not covered by the S3 offload policy. Storage class: longhorn-crypto-rwm.",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -1088,16 +1093,20 @@
         "label": "Prometheus"
       },
       {
-        "current": {},
+        "current": {
+          "selected": true,
+          "text": "GLerp — VictoriaMetrics",
+          "value": "glerp-vm"
+        },
         "hide": 2,
         "includeAll": false,
         "name": "vm_datasource",
         "options": [],
         "query": "prometheus",
-        "regex": "GLerp.*VictoriaMetrics",
+        "regex": "/GLerp.*VictoriaMetrics|^Prometheus$/",
         "refresh": 1,
         "type": "datasource",
-        "label": "Long-term (VictoriaMetrics)"
+        "label": "Long-term data source"
       },
       {
         "current": {},
@@ -1126,7 +1135,7 @@
   },
   "timepicker": {},
   "timezone": "browser",
-  "title": "GLerp Storage \u2014 Customer Report",
+  "title": "GLerp Storage — Customer Report",
   "uid": "glerp-storage-customer",
   "version": 1
 }

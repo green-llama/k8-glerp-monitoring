@@ -2,6 +2,7 @@
 
 What every GLerp cluster runs for alerting:
 - the alert rules its own Prometheus evaluates, and the recording rules the dashboards read
+- the GLerp storage dashboards (Cluster Overview, Namespace Breakdown, Customer Report, Capacity Planning, Disks), the same on every cluster (`grafana.dashboards.enabled`, on by default)
 - its own alert delivery: email by severity, Telegram for outages, the daily email, the dead-man ping to Google Cloud Monitoring
 - Vector, for the cluster's logs
 
@@ -25,7 +26,7 @@ Upgrading from glerp-monitoring 2.x: [docs/upgrade-3.0.0.md](https://github.com/
 
 It also holds:
 - an AlertmanagerConfig with this cluster's routes and receivers;
-- recording rules for the Disks, storage and capacity dashboards;
+- recording rules for the Disks, storage and capacity dashboards, and those dashboards, in Rancher Monitoring's Grafana (folder GLerp Monitoring). Long-term panels read VictoriaMetrics where glerp-monitoring runs it (dev, production) and the cluster's Prometheus elsewhere (the management cluster, Harvester), whose history is as long as its retention. Panels for MinIO or DirectPV say "Not on this cluster" where those don't run. A "Health now" row on the Disks dashboard lists disks not ready or not schedulable and degraded or faulted volumes (on Harvester, VM disks);
 - monitors for Longhorn, DirectPV and Velero;
 - Vector (off until enabled).
 

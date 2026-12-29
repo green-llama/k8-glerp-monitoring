@@ -33,7 +33,7 @@
         "y": 0
       },
       "id": 1,
-      "title": "Attention Summary \u2014 soonest object per storage plane",
+      "title": "Attention Summary — soonest object per storage plane",
       "type": "row"
     },
     {
@@ -236,7 +236,8 @@
               }
             ]
           },
-          "unit": "d"
+          "unit": "d",
+          "noValue": "Not on this cluster"
         },
         "overrides": []
       },
@@ -316,7 +317,8 @@
               }
             ]
           },
-          "unit": "d"
+          "unit": "d",
+          "noValue": "Not on this cluster"
         },
         "overrides": []
       },
@@ -667,7 +669,7 @@
         "type": "prometheus",
         "uid": "${vm_datasource}"
       },
-      "description": "Each Longhorn PVC ranked by projected days until its filesystem reaches 80% full. Uses kubelet_volume_stats (true filesystem fill \u2014 replica/snapshot-independent). Rows populate as kubelet_volume_stats.* accumulates in VictoriaMetrics. Red <30d, orange <90d, green beyond.",
+      "description": "Each Longhorn PVC ranked by projected days until its filesystem reaches 80% full. Uses kubelet_volume_stats (true filesystem fill — replica/snapshot-independent). Rows populate as kubelet_volume_stats.* accumulates in VictoriaMetrics. Red <30d, orange <90d, green beyond.",
       "fieldConfig": {
         "defaults": {
           "custom": {
@@ -812,7 +814,7 @@
           }
         ]
       },
-      "title": "PVC Filesystem \u2014 Days to Threshold",
+      "title": "PVC Filesystem — Days to Threshold",
       "type": "table",
       "targets": [
         {
@@ -1027,7 +1029,8 @@
               }
             ]
           },
-          "unit": "bytes"
+          "unit": "bytes",
+          "noValue": "Not on this cluster"
         },
         "overrides": []
       },
@@ -1075,7 +1078,7 @@
         "y": 26
       },
       "id": 14,
-      "title": "Forecast \u2014 usage trajectory + 30-day projection",
+      "title": "Forecast — usage trajectory + 30-day projection",
       "type": "row"
     },
     {
@@ -1161,7 +1164,7 @@
           "sort": "desc"
         }
       },
-      "title": "Longhorn Node \u2014 usage & projection",
+      "title": "Longhorn Node — usage & projection",
       "type": "timeseries",
       "targets": [
         {
@@ -1210,7 +1213,8 @@
             "fillOpacity": 8,
             "showPoints": "never"
           },
-          "unit": "bytes"
+          "unit": "bytes",
+          "noValue": "Not on this cluster"
         },
         "overrides": [
           {
@@ -1255,7 +1259,7 @@
           "sort": "desc"
         }
       },
-      "title": "MinIO Tenant \u2014 usage vs quota",
+      "title": "MinIO Tenant — usage vs quota",
       "type": "timeseries",
       "targets": [
         {
@@ -1304,7 +1308,7 @@
       "id": 18,
       "options": {
         "mode": "markdown",
-        "content": "### Reading this dashboard\n\n**Time to Attention** = projected days until an object reaches **80%** of its capacity, computed as `(0.80\u00b7capacity \u2212 usage) \u00f7 daily_growth`. Daily growth is the `deriv()` of usage over the **$growth_window** window, evaluated against **VictoriaMetrics** (90-day retention).\n\n- **Projections need history.** A 14-day window needs ~14 days of accumulated data to be meaningful. Right after a fresh VictoriaMetrics start, set the window to **7d** to get earlier (noisier) estimates.\n- **Linear extrapolation.** Assumes recent growth continues at a constant rate \u2014 a planning aid, not a guarantee. Bursty workloads will swing.\n- **`3yr+`** means the object is projected to take more than 3 years (1095 days) \u2014 effectively not a concern.\n- **Flat or shrinking** objects are floored to a 1 byte/day growth, so they land at `3yr+`.\n\n**Thresholds:** the 80% warning level here is a dashboard constant. It is independent of the `alerts.*WarningPct` values in `values.yaml` (storage dashboards are delivered as raw JSON and cannot read Helm values). Keep them aligned if you change the alert thresholds.\n\n**Planes covered:** Longhorn nodes, **PVC filesystems (true fill % from kubelet volume stats \u2014 replica/snapshot-independent)**, MinIO tenants, DirectPV nodes, node root filesystems, and customer Longhorn soft-cap quotas (the Customer Quota rows appear only once a customer has `quotaGi.longhorn` set)."
+        "content": "### Reading this dashboard\n\n**Time to Attention** = projected days until an object reaches **80%** of its capacity, computed as `(0.80·capacity − usage) ÷ daily_growth`. Daily growth is the `deriv()` of usage over the **$growth_window** window, evaluated against **VictoriaMetrics** (90-day retention).\n\n- **Projections need history.** A 14-day window needs ~14 days of accumulated data to be meaningful. Right after a fresh VictoriaMetrics start, set the window to **7d** to get earlier (noisier) estimates.\n- **Linear extrapolation.** Assumes recent growth continues at a constant rate — a planning aid, not a guarantee. Bursty workloads will swing.\n- **`3yr+`** means the object is projected to take more than 3 years (1095 days) — effectively not a concern.\n- **Flat or shrinking** objects are floored to a 1 byte/day growth, so they land at `3yr+`.\n\n**Thresholds:** the 80% warning level here is a dashboard constant. It is independent of the `alerts.*WarningPct` values in `values.yaml` (storage dashboards are delivered as raw JSON and cannot read Helm values). Keep them aligned if you change the alert thresholds.\n\n**Planes covered:** Longhorn nodes, **PVC filesystems (true fill % from kubelet volume stats — replica/snapshot-independent)**, MinIO tenants, DirectPV nodes, node root filesystems, and customer Longhorn soft-cap quotas (the Customer Quota rows appear only once a customer has `quotaGi.longhorn` set)."
       },
       "title": "Methodology & caveats",
       "type": "text"
@@ -1337,15 +1341,19 @@
         "type": "datasource"
       },
       {
-        "current": {},
+        "current": {
+          "selected": true,
+          "text": "GLerp — VictoriaMetrics",
+          "value": "glerp-vm"
+        },
         "hide": 2,
         "includeAll": false,
-        "label": "Long-term (VictoriaMetrics)",
+        "label": "Long-term data source",
         "multi": false,
         "name": "vm_datasource",
         "options": [],
         "query": "prometheus",
-        "regex": "GLerp.*VictoriaMetrics",
+        "regex": "/GLerp.*VictoriaMetrics|^Prometheus$/",
         "refresh": 1,
         "type": "datasource"
       },
@@ -1388,7 +1396,7 @@
   },
   "timepicker": {},
   "timezone": "browser",
-  "title": "GLerp Storage \u2014 Capacity Planning & Growth",
+  "title": "GLerp Storage — Capacity Planning & Growth",
   "uid": "glerp-storage-growth",
   "version": 1
 }

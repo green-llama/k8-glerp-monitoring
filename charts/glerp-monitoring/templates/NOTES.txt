@@ -104,6 +104,7 @@ Dashboards appear in Grafana → "{{ .Values.grafana.folderName }}" within ~60 s
   GLerp Uptime — SLA Compliance      — /d/glerp-sla-compliance
   GLerp Uptime — Internet Conn.      — /d/glerp-internet
   GLerp Uptime — Customer SLA        — /d/glerp-customer-sla
+  (storage dashboards, from glerp-monitoring-agent on every cluster:)
   GLerp Storage — Cluster Overview   — /d/glerp-storage-fleet
   GLerp Storage — Customer Report    — /d/glerp-storage-customer
   GLerp Storage — Namespace Brkdown  — /d/glerp-storage-namespaces

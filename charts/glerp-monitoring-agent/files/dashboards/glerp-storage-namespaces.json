@@ -4,7 +4,7 @@
   "annotations": {
     "list": []
   },
-  "description": "Cross-namespace storage comparison \u2014 rank every namespace by Longhorn and MinIO consumption to spot the heavy hitters, see distribution share, and compare growth.",
+  "description": "Cross-namespace storage comparison — rank every namespace by Longhorn and MinIO consumption to spot the heavy hitters, see distribution share, and compare growth.",
   "editable": true,
   "fiscalYearStartMonth": 0,
   "graphTooltip": 1,
@@ -177,7 +177,8 @@
               }
             ]
           },
-          "unit": "bytes"
+          "unit": "bytes",
+          "noValue": "Not on this cluster"
         },
         "overrides": []
       },
@@ -237,7 +238,8 @@
               }
             ]
           },
-          "unit": "bytes"
+          "unit": "bytes",
+          "noValue": "Not on this cluster"
         },
         "overrides": []
       },
@@ -285,7 +287,7 @@
         "y": 5
       },
       "id": 6,
-      "title": "Namespace Consumption \u2014 Used (ranked most \u2192 least)",
+      "title": "Namespace Consumption — Used (ranked most → least)",
       "type": "row"
     },
     {
@@ -371,7 +373,7 @@
           "refId": "A"
         }
       ],
-      "description": "Actual Longhorn block storage consumed per namespace, ranked highest to lowest. Use this to spot which tenants/workloads dominate block storage. (Capacity is not overlaid \u2014 Grafana bar charts cannot draw a per-bar target marker; see the Capacity Planning dashboard for usage-vs-allocated projections.)"
+      "description": "Actual Longhorn block storage consumed per namespace, ranked highest to lowest. Use this to spot which tenants/workloads dominate block storage. (Capacity is not overlaid — Grafana bar charts cannot draw a per-bar target marker; see the Capacity Planning dashboard for usage-vs-allocated projections.)"
     },
     {
       "datasource": {
@@ -412,7 +414,8 @@
               }
             ]
           },
-          "unit": "bytes"
+          "unit": "bytes",
+          "noValue": "Not on this cluster"
         },
         "overrides": []
       },
@@ -552,7 +555,8 @@
             }
           },
           "mappings": [],
-          "unit": "bytes"
+          "unit": "bytes",
+          "noValue": "Not on this cluster"
         },
         "overrides": []
       },
@@ -678,7 +682,8 @@
             "spanNulls": true
           },
           "unit": "bytes",
-          "mappings": []
+          "mappings": [],
+          "noValue": "Not on this cluster"
         },
         "overrides": []
       },
@@ -736,15 +741,19 @@
         "type": "datasource"
       },
       {
-        "current": {},
+        "current": {
+          "selected": true,
+          "text": "GLerp — VictoriaMetrics",
+          "value": "glerp-vm"
+        },
         "hide": 2,
         "includeAll": false,
-        "label": "Long-term (VictoriaMetrics)",
+        "label": "Long-term data source",
         "multi": false,
         "name": "vm_datasource",
         "options": [],
         "query": "prometheus",
-        "regex": "GLerp.*VictoriaMetrics",
+        "regex": "/GLerp.*VictoriaMetrics|^Prometheus$/",
         "refresh": 1,
         "type": "datasource"
       }
@@ -756,7 +765,7 @@
   },
   "timepicker": {},
   "timezone": "browser",
-  "title": "GLerp Storage \u2014 Namespace Breakdown",
+  "title": "GLerp Storage — Namespace Breakdown",
   "uid": "glerp-storage-namespaces",
   "version": 1
 }

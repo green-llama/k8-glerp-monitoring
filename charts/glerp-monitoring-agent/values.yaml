@@ -78,6 +78,15 @@ harvester:
   enabled: false
   hostDownMinutes: 5
 
+# The GLerp storage dashboards (Cluster Overview, Namespace Breakdown, Customer Report,
+# Capacity Planning, Disks), the same on every cluster, in Rancher Monitoring's Grafana.
+grafana:
+  dashboards:
+    enabled: true
+  dashboardNamespace: cattle-dashboards   # where Rancher Monitoring's sidecar looks
+  dashboardLabel: "1"
+  folderName: "GLerp Monitoring"
+
 # Link on every alert that opens a new GLerp Issue. Empty = no link.
 glerpIssue:
   baseUrl: ""                # https://greenllama.tech

@@ -243,7 +243,7 @@
           {
             "matcher": {
               "id": "byRegexp",
-              "options": ".*\u2014 Capacity"
+              "options": ".*— Capacity"
             },
             "properties": [
               {
@@ -292,7 +292,7 @@
             "uid": "${vm_datasource}"
           },
           "expr": "sum by (node)(longhorn_node_storage_usage_bytes)",
-          "legendFormat": "{{ node }} \u2014 Used",
+          "legendFormat": "{{ node }} — Used",
           "refId": "A"
         },
         {
@@ -301,7 +301,7 @@
             "uid": "${vm_datasource}"
           },
           "expr": "sum by (node)(longhorn_node_storage_capacity_bytes)",
-          "legendFormat": "{{ node }} \u2014 Capacity",
+          "legendFormat": "{{ node }} — Capacity",
           "refId": "B"
         }
       ],
@@ -340,7 +340,8 @@
             ]
           },
           "unit": "bytes",
-          "mappings": []
+          "mappings": [],
+          "noValue": "Not on this cluster"
         }
       },
       "gridPos": {
@@ -400,7 +401,8 @@
             ]
           },
           "unit": "bytes",
-          "mappings": []
+          "mappings": [],
+          "noValue": "Not on this cluster"
         }
       },
       "gridPos": {
@@ -452,7 +454,8 @@
             ]
           },
           "unit": "bytes",
-          "mappings": []
+          "mappings": [],
+          "noValue": "Not on this cluster"
         }
       },
       "gridPos": {
@@ -489,7 +492,7 @@
         "type": "prometheus",
         "uid": "${vm_datasource}"
       },
-      "description": "\u24d8 MinIO uses DirectPV as its storage backend. Each node contributes one or more directly-attached drives to the MinIO storage pool. This trend shows actual bytes written to DirectPV volumes per node over 90 days \u2014 the physical node-level view of MinIO object storage growth.",
+      "description": "ⓘ MinIO uses DirectPV as its storage backend. Each node contributes one or more directly-attached drives to the MinIO storage pool. This trend shows actual bytes written to DirectPV volumes per node over 90 days — the physical node-level view of MinIO object storage growth.",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -501,7 +504,8 @@
             "showPoints": "never",
             "spanNulls": true
           },
-          "unit": "bytes"
+          "unit": "bytes",
+          "noValue": "Not on this cluster"
         }
       },
       "gridPos": {
@@ -540,7 +544,7 @@
         "type": "prometheus",
         "uid": "${datasource}"
       },
-      "description": "Per-node DirectPV storage. Drive Capacity = physical drive size from DirectPVDrive CRD (via kube-state-metrics custom resource state). Allocated = sum of PVC provisioned sizes. Used = actual bytes written. Free = Drive Capacity \u2212 Used (physical free space). % Used = Used / Drive Capacity.",
+      "description": "Per-node DirectPV storage. Drive Capacity = physical drive size from DirectPVDrive CRD (via kube-state-metrics custom resource state). Allocated = sum of PVC provisioned sizes. Used = actual bytes written. Free = Drive Capacity − Used (physical free space). % Used = Used / Drive Capacity.",
       "fieldConfig": {
         "defaults": {
           "custom": {
@@ -559,7 +563,8 @@
                 "value": null
               }
             ]
-          }
+          },
+          "noValue": "Not on this cluster"
         },
         "overrides": [
           {
@@ -1033,16 +1038,20 @@
         "label": "Data Source"
       },
       {
-        "current": {},
+        "current": {
+          "selected": true,
+          "text": "GLerp — VictoriaMetrics",
+          "value": "glerp-vm"
+        },
         "hide": 2,
         "includeAll": false,
         "name": "vm_datasource",
         "options": [],
         "query": "prometheus",
         "refresh": 1,
-        "regex": "GLerp.*VictoriaMetrics",
+        "regex": "/GLerp.*VictoriaMetrics|^Prometheus$/",
         "type": "datasource",
-        "label": "Long-term (VictoriaMetrics)"
+        "label": "Long-term data source"
       }
     ]
   },
@@ -1052,7 +1061,7 @@
   },
   "timepicker": {},
   "timezone": "browser",
-  "title": "GLerp Storage \u2014 Cluster Overview",
+  "title": "GLerp Storage — Cluster Overview",
   "uid": "glerp-storage-fleet",
   "version": 4
 }

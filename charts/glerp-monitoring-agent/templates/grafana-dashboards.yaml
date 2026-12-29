@@ -1,0 +1,26 @@
+{{- if .Values.grafana.dashboards.enabled }}
+{{- /*
+The GLerp storage dashboards, the same on every cluster (dev, production, the Rancher management
+cluster, Harvester), so operators look at storage one way everywhere. Rancher Monitoring's
+Grafana sidecar imports ConfigMaps labelled grafana_dashboard="1" from cattle-dashboards.
+Each dashboard reads this cluster's data: long-term panels use VictoriaMetrics where
+glerp-monitoring runs it (dev, production) and the cluster's own Prometheus elsewhere; panels
+for parts a cluster doesn't run (MinIO, DirectPV) say "Not on this cluster". They read the
+recording rules in prometheusrule-recording-storage.yaml.
+*/}}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ .Release.Name }}-storage-dashboards
+  namespace: {{ .Values.grafana.dashboardNamespace }}
+  labels:
+    {{- include "glerp-monitoring-agent.labels" . | nindent 4 }}
+    grafana_dashboard: {{ .Values.grafana.dashboardLabel | quote }}
+  annotations:
+    grafana_folder: {{ .Values.grafana.folderName | quote }}
+data:
+  {{- range $f := list "fleet" "namespaces" "customer" "growth" "disks" }}
+  glerp-storage-{{ $f }}.json: |-
+    {{- $.Files.Get (printf "files/dashboards/glerp-storage-%s.json" $f) | nindent 4 }}
+  {{- end }}
+{{- end }}
