@@ -1,0 +1,44 @@
+# GLerp RKE2 API audit policy (SOC 2 G-10), from k8-glerp-monitoring docs/rke2-audit-policy.yaml.
+# Metadata only: who, what verb, which object, the result. Never request or response bodies,
+# so Secret contents are never written to disk. Rules apply top-down; the first match wins.
+apiVersion: audit.k8s.io/v1
+kind: Policy
+omitStages:
+  - RequestReceived
+rules:
+  # Long-running watches, and health and discovery calls.
+  - level: None
+    verbs: ["watch"]
+  - level: None
+    nonResourceURLs: ["/healthz*", "/livez*", "/readyz*", "/version", "/version/*", "/metrics", "/openapi/*", "/api", "/api/*", "/apis", "/apis/*"]
+  # High-volume records nobody reviews: events, leader-election leases, and the token and
+  # permission checks the API server and webhooks make.
+  - level: None
+    resources:
+      - group: ""
+        resources: ["events"]
+      - group: "events.k8s.io"
+        resources: ["events"]
+      - group: "coordination.k8s.io"
+        resources: ["leases"]
+      - group: "authentication.k8s.io"
+        resources: ["tokenreviews"]
+      - group: "authorization.k8s.io"
+        resources: ["subjectaccessreviews", "selfsubjectaccessreviews", "selfsubjectrulesreviews", "localsubjectaccessreviews"]
+  # Secrets and service-account tokens: every access by anyone, reads included.
+  # Shells and tunnels into pods and nodes: every use (exec over WebSocket arrives as a get).
+  - level: Metadata
+    resources:
+      - group: ""
+        resources: ["secrets", "serviceaccounts/token", "pods/exec", "pods/attach", "pods/portforward", "pods/proxy", "services/proxy", "nodes/proxy"]
+  # Reads by controllers, nodes and the control plane's own components. (users and
+  # userGroups in one rule must both match, so they are two rules.)
+  - level: None
+    verbs: ["get", "list"]
+    userGroups: ["system:serviceaccounts", "system:nodes"]
+  - level: None
+    verbs: ["get", "list"]
+    users: ["system:kube-controller-manager", "system:kube-scheduler", "system:kube-proxy", "system:apiserver", "system:rke2-supervisor", "system:k3s-supervisor", "system:rke2-controller", "system:k3s-controller"]
+  # Everything else: every change by anyone, and reads by people (including requests
+  # refused because they carried no valid credentials).
+  - level: Metadata
