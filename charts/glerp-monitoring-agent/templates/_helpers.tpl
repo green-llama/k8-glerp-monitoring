@@ -282,14 +282,16 @@ transforms:
       #   how Rancher acts for a person on a downstream cluster);
       # - an account in vector.auditLog.keepAccounts (on Harvester, its own API's account,
       #   which makes the changes asked for in Harvester's UI);
-      # but never an account in vector.auditLog.notPeople acting for itself (Rancher's own
-      # cattle account, whose token isn't bound to a pod).
+      # but never, when acting for itself, a service account in kube-system (the
+      # controller-manager's per-controller accounts and the network plugin's host token aren't
+      # bound to a pod either; nobody uses a kube-system account as a personal token) or an
+      # account in vector.auditLog.notPeople (Rancher's own cattle account).
       user = string(.user.username) ?? ""
       masters = includes(array(.user.groups) ?? [], "system:masters") && !includes(["system:apiserver", "system:rke2-supervisor", "system:k3s-supervisor"], user)
       podToken = exists(.user.extra."authentication.kubernetes.io/pod-name")
       rancherUser = starts_with(user, "system:serviceaccount:cattle-impersonation-system:cattle-impersonation-")
       keep = includes({{ toJson (toStrings ($v.auditLog.keepAccounts | default list)) }}, user)
-      notPerson = includes({{ toJson (toStrings ($v.auditLog.notPeople | default list)) }}, user) && !exists(.impersonatedUser)
+      notPerson = (starts_with(user, "system:serviceaccount:kube-system:") || includes({{ toJson (toStrings ($v.auditLog.notPeople | default list)) }}, user)) && !exists(.impersonatedUser)
       person = !notPerson && (!starts_with(user, "system:") || exists(.impersonatedUser) || user == "system:admin" || masters || rancherUser || keep || (starts_with(user, "system:serviceaccount:") && !podToken))
       .person = person
       if person {

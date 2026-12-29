@@ -162,7 +162,7 @@ vector:
     # day there. The person is in Rancher's audit log when Harvester is opened through Rancher.
     keepAccounts: []
     # Accounts never counted as people when acting for themselves (still counted when they
-    # impersonate someone). Rancher's own cattle account manages downstream clusters with a
+    # impersonate someone), besides every service account in kube-system, which never is. Rancher's own cattle account manages downstream clusters with a
     # token not bound to a pod, which would otherwise count as a person's kubeconfig token.
     notPeople: [system:serviceaccount:cattle-system:cattle]
   journald:

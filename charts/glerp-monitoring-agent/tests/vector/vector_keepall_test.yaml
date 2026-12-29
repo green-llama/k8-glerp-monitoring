@@ -54,3 +54,16 @@ tests:
               assert!(!exists(.requestObject))
               assert!(!exists(.responseObject))
               assert_eq!(.person, false)
+  - name: keepSystemAccounts true - clusterrole-aggregation-controller is kept, person false
+    inputs:
+      - insert_at: audit_shape
+        type: log
+        log_fields:
+          message: '{"kind":"Event","level":"Metadata","verb":"update","user":{"username":"system:serviceaccount:kube-system:clusterrole-aggregation-controller","groups":["system:serviceaccounts","system:serviceaccounts:kube-system"]},"objectRef":{"resource":"clusterroles","name":"admin"},"responseStatus":{"code":200},"requestReceivedTimestamp":"2026-12-29T00:00:00.000000Z"}'
+    outputs:
+      - extract_from: audit_shape
+        conditions:
+          - type: vrl
+            source: |
+              assert_eq!(.person, false)
+              assert!(!exists(.actor))

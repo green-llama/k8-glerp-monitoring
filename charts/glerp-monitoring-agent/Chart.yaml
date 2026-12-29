@@ -8,11 +8,13 @@ description: >
   alert delivery (email, Telegram for outages, the daily email, the dead-man ping), and Vector
   for the cluster's logs.
 type: application
-version: 1.0.0-rc.16
-appVersion: "1.0.0-rc.16"
+version: 1.0.0-rc.17
+appVersion: "1.0.0-rc.17"
 annotations:
   artifacthub.io/prerelease: "true"
   artifacthub.io/changes: |
+    - kind: fixed
+      description: "Service accounts in kube-system are never counted as people when acting for themselves. The controller-manager's per-controller accounts (for example daemon-set-controller, clusterrole-aggregation-controller, token-cleaner) and the network plugin's host token (canal) use tokens not bound to a pod, so the kubeconfig-token rule counted them as people: on Harvester after rc.16 they showed as actors, and ClusterRole or Secret changes by them would have raised SecretsOrPermissionsChangedByPerson. With the default filter their events are no longer sent"
     - kind: added
       description: "Every Kubernetes API audit event gets person (true or false) and, for a person, actor (the person's name: the impersonated user, the Rancher user id for Rancher's per-user accounts, else the account), whatever vector.auditLog.keepSystemAccounts is set to. glerp-monitoring 3.0.0-rc.15's SecretsOrPermissionsChangedByPerson reads them, so it now covers people working through Rancher, sudo kubectl on a node and personal kubeconfig tokens. New vector.auditLog.notPeople (default Rancher's own cattle account): accounts never counted as people when acting for themselves. Upgrade this chart before glerp-monitoring 3.0.0-rc.15"
     - kind: added

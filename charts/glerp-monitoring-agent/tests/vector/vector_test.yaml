@@ -241,6 +241,53 @@ tests:
             source: |
               assert_eq!(.person, false)
               assert!(!exists(.actor))
+  - name: kube-system - controller-manager account (token not bound to a pod) is not a person (dropped)
+    inputs:
+      - insert_at: audit_shape
+        type: log
+        log_fields:
+          message: '{"kind":"Event","level":"Metadata","verb":"create","user":{"username":"system:serviceaccount:kube-system:daemon-set-controller","groups":["system:serviceaccounts","system:serviceaccounts:kube-system"]},"objectRef":{"resource":"pods","namespace":"cattle-monitoring-system","name":"p1"},"responseStatus":{"code":201},"requestReceivedTimestamp":"2026-12-29T00:00:00.000000Z"}'
+    no_outputs_from: [audit_shape]
+  - name: kube-system - network plugin host token (canal) is not a person (dropped)
+    inputs:
+      - insert_at: audit_shape
+        type: log
+        log_fields:
+          message: '{"kind":"Event","level":"Metadata","verb":"patch","user":{"username":"system:serviceaccount:kube-system:canal","groups":["system:serviceaccounts","system:serviceaccounts:kube-system"]},"objectRef":{"resource":"pods","namespace":"cattle-monitoring-system","name":"p1"},"responseStatus":{"code":200},"requestReceivedTimestamp":"2026-12-29T00:00:00.000000Z"}'
+    no_outputs_from: [audit_shape]
+  - name: kube-system - clusterrole-aggregation-controller changing a ClusterRole is not a person (dropped)
+    inputs:
+      - insert_at: audit_shape
+        type: log
+        log_fields:
+          message: '{"kind":"Event","level":"Metadata","verb":"update","user":{"username":"system:serviceaccount:kube-system:clusterrole-aggregation-controller","groups":["system:serviceaccounts","system:serviceaccounts:kube-system"]},"objectRef":{"resource":"clusterroles","name":"admin"},"responseStatus":{"code":200},"requestReceivedTimestamp":"2026-12-29T00:00:00.000000Z"}'
+    no_outputs_from: [audit_shape]
+  - name: kube-system - account impersonating a person is that person
+    inputs:
+      - insert_at: audit_shape
+        type: log
+        log_fields:
+          message: '{"kind":"Event","level":"Metadata","verb":"update","user":{"username":"system:serviceaccount:kube-system:some-tool","groups":["system:serviceaccounts","system:serviceaccounts:kube-system"]},"impersonatedUser":{"username":"u-imp"},"objectRef":{"resource":"secrets","namespace":"ns1","name":"s1"},"responseStatus":{"code":200},"requestReceivedTimestamp":"2026-12-29T00:00:00.000000Z"}'
+    outputs:
+      - extract_from: audit_shape
+        conditions:
+          - type: vrl
+            source: |
+              assert_eq!(.person, true)
+              assert_eq!(.actor, "u-imp")
+  - name: kube-system - refused request is still kept, person false
+    inputs:
+      - insert_at: audit_shape
+        type: log
+        log_fields:
+          message: '{"kind":"Event","level":"Metadata","verb":"delete","user":{"username":"system:serviceaccount:kube-system:token-cleaner","groups":["system:serviceaccounts","system:serviceaccounts:kube-system"]},"objectRef":{"resource":"secrets","namespace":"kube-system","name":"s1"},"responseStatus":{"code":403},"requestReceivedTimestamp":"2026-12-29T00:00:00.000000Z"}'
+    outputs:
+      - extract_from: audit_shape
+        conditions:
+          - type: vrl
+            source: |
+              assert_eq!(.person, false)
+              assert!(!exists(.actor))
   - name: journald SSH entry is reduced to a few fields
     inputs:
       - insert_at: auth_shape
