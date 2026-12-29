@@ -144,6 +144,6 @@ A Harvester upgrade can reset an add-on's values. Afterwards check:
 
 ## Not yet done
 
-- Only the read-only checks (section 0) have run on Harvester (2026-12-24). The rules have promtool unit tests (`charts/glerp-monitoring-agent/tests/harvester_test.yaml`, `longhorn_volume_test.yaml`, `longhorn_disk_test.yaml`).
+- Live on Harvester since 2026-12-27 (change task 6qk9bgpv4v): real alert emails delivered from cluster harvester through Harvester's own Alertmanager. The rules have promtool unit tests (`charts/glerp-monitoring-agent/tests/harvester_test.yaml`, `longhorn_volume_test.yaml`, `longhorn_disk_test.yaml`).
 - **VM disks with only one copy** (check 0.5, 2026-12-24): 32 of 39 volumes, all of them RKE2 VM disks (dev and production control plane and workers, Rancher management nodes). **Intended, owner confirmed 2026-12-24.** The RKE2 clusters keep their own copies inside, and a lost host disk means rebuilding the VMs on it. No alert on the copy count; a lost copy shows as LonghornVolumeFaulted.
 - **Physical disks and RAID** are watched through iDRAC ([idrac-snmp.md](idrac-snmp.md)), not through Harvester.
