@@ -1,80 +1,82 @@
-# GLerp RKE2 API audit policy (SOC 2 G-10), from k8-glerp-monitoring docs/rke2-audit-policy.yaml.
-# Metadata only: who, what verb, which object, the result. Never request or response bodies,
-# so Secret contents are never written to disk. Rules apply top-down; the first match wins.
+# GLerp RKE2 API audit policy (SOC 2 G-10 part 1), from k8-glerp-monitoring docs/rke2-audit-policy.yaml.
+#
+# Minimal by design: it records only what an auditor asks about, and nothing else.
+#   1. Secrets: every change by anyone; reads by people.
+#   2. Shells and tunnels into pods, services and nodes: every use.
+#   3. Service-account token creation (except the kubelet's routine tokens for its own pods).
+#   4. Permission (RBAC) changes: by anyone.
+#   5. Any change made by a person.
+# Everything else, including all controller and status traffic, is not recorded.
+#
+# Metadata only: who, what verb, which object, from where, the result. Never request or
+# response bodies, so Secret contents are never written to disk.
+#
+# Rules apply top-down and the first match wins. A rule's users and userGroups are matched
+# against the account that signed in, BEFORE impersonation. A person working through Rancher
+# (UI, a Rancher-downloaded kubeconfig, Apps) reaches a downstream cluster as Rancher's
+# per-user account in cattle-impersonation-system, so those accounts are treated as people.
+# The event's impersonatedUser field names the person.
 apiVersion: audit.k8s.io/v1
 kind: Policy
 omitStages:
   - RequestReceived
 rules:
-  # Long-running watches, and health and discovery calls.
+  # 3. The kubelet requests tokens for its pods' service accounts all day: routine, not recorded.
   - level: None
-    verbs: ["watch"]
-  - level: None
-    nonResourceURLs: ["/healthz*", "/livez*", "/readyz*", "/version", "/version/*", "/metrics", "/openapi/*", "/api", "/api/*", "/apis", "/apis/*"]
-  # High-volume records nobody reviews: events, leader-election leases, and the token and
-  # permission checks the API server and webhooks make.
-  - level: None
+    userGroups: ["system:nodes"]
     resources:
       - group: ""
-        resources: ["events"]
-      - group: "events.k8s.io"
-        resources: ["events"]
-      - group: "coordination.k8s.io"
-        resources: ["leases"]
-      - group: "authentication.k8s.io"
-        resources: ["tokenreviews"]
-      - group: "authorization.k8s.io"
-        resources: ["subjectaccessreviews", "selfsubjectaccessreviews", "selfsubjectrulesreviews", "localsubjectaccessreviews"]
-  # Controllers recording state, not people making changes (about 60% of dev's writes,
-  # measured 2026-12-29): Longhorn's own accounts on Longhorn's objects, Calico's
-  # accounts on its datastore, and status updates by any service account or node.
-  # The same objects changed by a person are still recorded (last rule).
-  - level: None
-    userGroups: ["system:serviceaccounts:longhorn-system"]
-    resources:
-      - group: "longhorn.io"
-  - level: None
-    userGroups: ["system:serviceaccounts"]
-    resources:
-      - group: "crd.projectcalico.org"
-  - level: None
-    userGroups: ["system:serviceaccounts", "system:nodes"]
-    verbs: ["update", "patch"]
-    resources:
-      - group: ""
-        resources: ["*/status"]
-      - group: "apps"
-        resources: ["*/status"]
-      - group: "batch"
-        resources: ["*/status"]
-      - group: "autoscaling"
-        resources: ["*/status"]
-      - group: "policy"
-        resources: ["*/status"]
-      - group: "networking.k8s.io"
-        resources: ["*/status"]
-      - group: "storage.k8s.io"
-        resources: ["*/status"]
-      - group: "minio.min.io"
-        resources: ["*/status"]
-      - group: "external-secrets.io"
-        resources: ["*/status"]
-      - group: "cert-manager.io"
-        resources: ["*/status"]
-  # Secrets and service-account tokens: every access by anyone, reads included.
-  # Shells and tunnels into pods and nodes: every use (exec over WebSocket arrives as a get).
+        resources: ["serviceaccounts/token"]
+  # 2 and 3. Shells, tunnels and token creation: by anyone, every verb
+  # (exec over WebSocket arrives as a get).
   - level: Metadata
     resources:
       - group: ""
-        resources: ["secrets", "serviceaccounts/token", "pods/exec", "pods/attach", "pods/portforward", "pods/proxy", "services/proxy", "nodes/proxy"]
-  # Reads by controllers, nodes and the control plane's own components. (users and
-  # userGroups in one rule must both match, so they are two rules.)
-  - level: None
+        resources: ["pods/exec", "pods/attach", "pods/portforward", "pods/proxy", "services/proxy", "nodes/proxy", "serviceaccounts/token"]
+  # 1 and 4. Secret changes and permission changes: by anyone.
+  - level: Metadata
+    verbs: ["create", "update", "patch", "delete", "deletecollection"]
+    resources:
+      - group: ""
+        resources: ["secrets"]
+      - group: "rbac.authorization.k8s.io"
+        resources: ["roles", "rolebindings", "clusterroles", "clusterrolebindings"]
+  # 1 and 5. People working through Rancher: Secret reads and every change.
+  - level: Metadata
+    userGroups: ["system:serviceaccounts:cattle-impersonation-system"]
     verbs: ["get", "list"]
+    resources:
+      - group: ""
+        resources: ["secrets"]
+  - level: Metadata
+    userGroups: ["system:serviceaccounts:cattle-impersonation-system"]
+    verbs: ["create", "update", "patch", "delete", "deletecollection"]
+  # 1 and 5. Service accounts used as a personal kubeconfig token (the Claude Code sessions'
+  # accounts on dev). A policy can't tell these from pod accounts, so they are named here;
+  # add any new account of this kind. Names that don't exist on a cluster match nothing.
+  - level: Metadata
+    users: ["system:serviceaccount:glerp-ai-intake-sandbox:claude-dev-sa", "system:serviceaccount:glerp-alerting-dev:claude-alerting-sa"]
+    verbs: ["get", "list"]
+    resources:
+      - group: ""
+        resources: ["secrets"]
+  - level: Metadata
+    users: ["system:serviceaccount:glerp-ai-intake-sandbox:claude-dev-sa", "system:serviceaccount:glerp-alerting-dev:claude-alerting-sa"]
+    verbs: ["create", "update", "patch", "delete", "deletecollection"]
+  # Machines: every other service account, the nodes, and the control plane's own
+  # components. (users and userGroups in one rule must both match, so they are two rules.)
+  - level: None
     userGroups: ["system:serviceaccounts", "system:nodes"]
   - level: None
-    verbs: ["get", "list"]
-    users: ["system:kube-controller-manager", "system:kube-scheduler", "system:kube-proxy", "system:apiserver", "system:rke2-supervisor", "system:k3s-supervisor", "system:rke2-controller", "system:k3s-controller"]
-  # Everything else: every change by anyone, and reads by people (including requests
-  # refused because they carried no valid credentials).
+    users: ["system:kube-controller-manager", "system:kube-scheduler", "system:kube-proxy", "system:apiserver", "system:rke2-supervisor", "system:k3s-supervisor", "system:rke2-controller", "system:k3s-controller", "rke2-cloud-controller-manager", "k3s-cloud-controller-manager"]
+  # 1 and 5. People signed in directly (a node's admin kubeconfig via sudo, client
+  # certificates, user tokens): Secret reads and every change.
   - level: Metadata
+    verbs: ["get", "list"]
+    resources:
+      - group: ""
+        resources: ["secrets"]
+  - level: Metadata
+    verbs: ["create", "update", "patch", "delete", "deletecollection"]
+  # Everything else: not recorded.
+  - level: None
