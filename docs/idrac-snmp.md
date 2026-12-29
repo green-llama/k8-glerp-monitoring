@@ -75,6 +75,10 @@ vault kv get -field=password secret/glerp-monitoring/idrac-snmp-password; echo
 
 Never put the credentials in values, cards or evidence files.
 
+With `racadm` on iDRAC7 and 8, set the user's password right after its name: the iDRAC refuses a privilege for a user with no password.
+
+If one iDRAC keeps failing with `incoming packet is not authentic` in the snmp-exporter log while the others work, its SNMPv3 keys don't match the password. Setting the password again and restarting the SNMP agent, or a soft reset of the iDRAC, didn't fix it on an R620 (iDRAC7, 2.65.65.65) on 2026-12-29. Removing the user and adding it again in the next empty slot did.
+
 ## 3. Check
 
 ```bash
