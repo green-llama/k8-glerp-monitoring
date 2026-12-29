@@ -85,7 +85,7 @@ grafana:
     enabled: true
   dashboardNamespace: cattle-dashboards   # where Rancher Monitoring's sidecar looks
   dashboardLabel: "1"
-  folderName: "GLerp Monitoring"
+  folderName: "GLerp Monitoring"   # used only if the sidecar's folderAnnotation is set (not by default)
 
 # Link on every alert that opens a new GLerp Issue. Empty = no link.
 glerpIssue:

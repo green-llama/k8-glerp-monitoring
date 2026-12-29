@@ -26,7 +26,7 @@ Upgrading from glerp-monitoring 2.x: [docs/upgrade-3.0.0.md](https://github.com/
 
 It also holds:
 - an AlertmanagerConfig with this cluster's routes and receivers;
-- recording rules for the Disks, storage and capacity dashboards, and those dashboards, in Rancher Monitoring's Grafana (folder GLerp Monitoring). Long-term panels read VictoriaMetrics where glerp-monitoring runs it (dev, production) and the cluster's Prometheus elsewhere (the management cluster, Harvester), whose history is as long as its retention. Panels for MinIO or DirectPV say "Not on this cluster" where those don't run. A "Health now" row on the Disks dashboard lists disks not ready or not schedulable and degraded or faulted volumes (on Harvester, VM disks);
+- recording rules for the Disks, storage and capacity dashboards, and those dashboards, in Rancher Monitoring's Grafana, next to its own dashboards. (The ConfigMap carries `grafana_folder: GLerp Monitoring`; Rancher Monitoring's sidecar uses it only if its `folderAnnotation` and `foldersFromFilesStructure` are set, which they aren't by default.) Long-term panels read VictoriaMetrics where glerp-monitoring runs it (dev, production) and the cluster's Prometheus elsewhere (the management cluster, Harvester), whose history is as long as its retention. Panels for MinIO or DirectPV say "Not on this cluster" where those don't run. A "Health now" row on the Disks dashboard lists disks not ready or not schedulable and degraded or faulted volumes (on Harvester, VM disks);
 - monitors for Longhorn, DirectPV and Velero;
 - Vector (off until enabled).
 
