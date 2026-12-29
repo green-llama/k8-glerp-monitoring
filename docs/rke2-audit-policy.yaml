@@ -41,10 +41,11 @@ rules:
         resources: ["secrets"]
       - group: "rbac.authorization.k8s.io"
         resources: ["roles", "rolebindings", "clusterroles", "clusterrolebindings"]
-  # 1 and 5. People working through Rancher: Secret reads and every change.
+  # 1 and 5. People working through Rancher: Secret reads (a watch streams Secret values too)
+  # and every change.
   - level: Metadata
     userGroups: ["system:serviceaccounts:cattle-impersonation-system"]
-    verbs: ["get", "list"]
+    verbs: ["get", "list", "watch"]
     resources:
       - group: ""
         resources: ["secrets"]
@@ -56,7 +57,7 @@ rules:
   # add any new account of this kind. Names that don't exist on a cluster match nothing.
   - level: Metadata
     users: ["system:serviceaccount:glerp-ai-intake-sandbox:claude-dev-sa", "system:serviceaccount:glerp-alerting-dev:claude-alerting-sa"]
-    verbs: ["get", "list"]
+    verbs: ["get", "list", "watch"]
     resources:
       - group: ""
         resources: ["secrets"]
@@ -72,7 +73,7 @@ rules:
   # 1 and 5. People signed in directly (a node's admin kubeconfig via sudo, client
   # certificates, user tokens): Secret reads and every change.
   - level: Metadata
-    verbs: ["get", "list"]
+    verbs: ["get", "list", "watch"]
     resources:
       - group: ""
         resources: ["secrets"]

@@ -11,7 +11,7 @@ The policy is [rke2-audit-policy.yaml](rke2-audit-policy.yaml). It is minimal on
 | Recorded | By whom |
 |---|---|
 | Changes to Secrets | Anyone |
-| Reads of Secrets | People |
+| Reads of Secrets, watches included (a watch streams their values) | People |
 | Exec, attach, port-forward and proxy into pods, services and nodes | Anyone |
 | Service-account token creation | Anyone except the kubelet (its routine tokens for its own pods) |
 | Permission (RBAC) changes | Anyone |
@@ -26,7 +26,7 @@ Everything else is not recorded: reads other than Secrets, watches, health and d
 
 Accepted limits (SOC 2 G-10 part 1, 2026-12-29): service accounts reading Secrets are not recorded (ESO, Helm and Rancher read them constantly), and refused sign-ins (401) can't be selected on their own. Sign-ins and actions through Rancher are also in Rancher's own audit log on the management cluster.
 
-Tested 2026-12-29 against kube-apiserver v1.33.5 with etcd, in batch mode: 26 requests, each row above and each exclusion (a person, the admin, Rancher acting for a person, a named kubeconfig account, a pod's service account, a node, the controller-manager, Longhorn and Calico). Only the intended ones were recorded, and the test Secret's value did not appear in the file. Long-running requests (exec, attach, port-forward, proxy) are recorded twice, when they start and when they end. In a policy rule, `users` and `userGroups` must both match, so groups and named accounts are separate rules.
+Tested 2026-12-29 against kube-apiserver v1.33.5 with etcd, in batch mode: 31 requests, each row above and each exclusion (gets, lists and watches by a person, the admin, Rancher acting for a person, a named kubeconfig account, a pod's service account, a node, the controller-manager, Longhorn and Calico). Only the intended ones were recorded, and the test Secret's value did not appear in the file. Long-running requests (exec, attach, port-forward, proxy) are recorded twice, when they start and when they end. In a policy rule, `users` and `userGroups` must both match, so groups and named accounts are separate rules.
 
 ### The agent's Vector on RKE2 clusters
 
