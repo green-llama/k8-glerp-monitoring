@@ -25,6 +25,42 @@ rules:
         resources: ["tokenreviews"]
       - group: "authorization.k8s.io"
         resources: ["subjectaccessreviews", "selfsubjectaccessreviews", "selfsubjectrulesreviews", "localsubjectaccessreviews"]
+  # Controllers recording state, not people making changes (about 60% of dev's writes,
+  # measured 2026-12-29): Longhorn's own accounts on Longhorn's objects, Calico's
+  # accounts on its datastore, and status updates by any service account or node.
+  # The same objects changed by a person are still recorded (last rule).
+  - level: None
+    userGroups: ["system:serviceaccounts:longhorn-system"]
+    resources:
+      - group: "longhorn.io"
+  - level: None
+    userGroups: ["system:serviceaccounts"]
+    resources:
+      - group: "crd.projectcalico.org"
+  - level: None
+    userGroups: ["system:serviceaccounts", "system:nodes"]
+    verbs: ["update", "patch"]
+    resources:
+      - group: ""
+        resources: ["*/status"]
+      - group: "apps"
+        resources: ["*/status"]
+      - group: "batch"
+        resources: ["*/status"]
+      - group: "autoscaling"
+        resources: ["*/status"]
+      - group: "policy"
+        resources: ["*/status"]
+      - group: "networking.k8s.io"
+        resources: ["*/status"]
+      - group: "storage.k8s.io"
+        resources: ["*/status"]
+      - group: "minio.min.io"
+        resources: ["*/status"]
+      - group: "external-secrets.io"
+        resources: ["*/status"]
+      - group: "cert-manager.io"
+        resources: ["*/status"]
   # Secrets and service-account tokens: every access by anyone, reads included.
   # Shells and tunnels into pods and nodes: every use (exec over WebSocket arrives as a get).
   - level: Metadata

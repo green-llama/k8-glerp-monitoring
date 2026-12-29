@@ -14,9 +14,9 @@ The policy is [rke2-audit-policy.yaml](rke2-audit-policy.yaml). Metadata only: w
 | Every access to Secrets and service-account tokens, reads included, by anyone | Reads by controllers, nodes and the control plane's own components |
 | Every exec, attach, port-forward and proxy into pods, services and nodes | Events, leader-election leases, token and permission checks |
 | Reads by people, including refused ones | Health, version, metrics and discovery calls |
-| Requests refused because they carried no valid credentials (401) | |
+| Requests refused because they carried no valid credentials (401) | Controllers recording state: Longhorn's accounts on Longhorn's objects, Calico's accounts on its datastore, status updates by any service account or node |
 
-Tested 2026-12-29 against kube-apiserver v1.33.5 with etcd: each row above checked with real requests (a person, a service account, a node, the admin, a bad token), and the test Secret's value did not appear in the file. In a policy rule, `users` and `userGroups` must both match, so the "reads by system accounts" rule is two rules.
+Tested 2026-12-29 against kube-apiserver v1.33.5 with etcd: each row above checked with real requests (a person, a service account, a node, the admin, a bad token), and the test Secret's value did not appear in the file. In a policy rule, `users` and `userGroups` must both match, so the "reads by system accounts" rule is two rules. The controller rules were added after dev's first node (2026-12-29): before the change, dev's API servers made about 2.5 writes a second (about 220,000 a day), about 60% of them Longhorn's status updates, Calico's operator re-creating its tiers, and other controllers' status updates; a person changing the same objects is still recorded, tested the same way.
 
 ## On each control-plane node
 
@@ -38,6 +38,10 @@ With `audit-policy-file` set, RKE2 (v1.33 source, `pkg/executor/staticpod`) adds
 If the policy file is missing when RKE2 starts, RKE2 writes a policy that logs nothing at that path. A rebuilt node needs both files before `rke2-server` starts.
 
 Restarting `rke2-server` replaces the API server pod on that node, about a minute. Workloads keep running, and the API stays available through the other control-plane nodes. Do one node at a time, and the node holding the API's keepalived address last.
+
+The API server reads the policy only when it starts, so changing the policy on a node means restarting `rke2-server` there again.
+
+On dev (2026-12-29) the first restart set off a cascade that lasted about 20 minutes: the restarted API server re-reads its cache from etcd, etcd on all three members slowed (dev's control-plane disks share Harvester's disks and had little headroom), Longhorn's instance managers restarted, volumes went degraded and rebuilt, and the rebuilds slowed etcd further. It settled on its own. Any API server restart can do this there, with or without the audit log; plan restarts for a quiet time and watch etcd's commit latency and Longhorn's volumes before the next node.
 
 ## Rollout
 
