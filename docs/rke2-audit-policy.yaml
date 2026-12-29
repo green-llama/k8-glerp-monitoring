@@ -13,8 +13,9 @@
 #
 # Rules apply top-down and the first match wins. A rule's users and userGroups are matched
 # against the account that signed in, BEFORE impersonation. A person working through Rancher
-# (UI, a Rancher-downloaded kubeconfig, Apps) reaches a downstream cluster as Rancher's
-# per-user account in cattle-impersonation-system, so those accounts are treated as people.
+# reaches a downstream cluster either as Rancher's per-user account in
+# cattle-impersonation-system or, in newer Rancher UIs, as the cluster agent's account
+# (cattle-system:cattle) acting for the person (seen on dev 2026-12-29). Both are covered below.
 # The event's impersonatedUser field names the person.
 apiVersion: audit.k8s.io/v1
 kind: Policy
@@ -63,6 +64,29 @@ rules:
         resources: ["secrets"]
   - level: Metadata
     users: ["system:serviceaccount:glerp-ai-intake-sandbox:claude-dev-sa", "system:serviceaccount:glerp-alerting-dev:claude-alerting-sa"]
+    verbs: ["create", "update", "patch", "delete", "deletecollection"]
+  # 1 and 5. People working through Rancher's cluster agent: newer Rancher UIs send a person's
+  # requests as the agent's own account acting for them (impersonation), and the policy sees
+  # only the agent. Its Secret reads and changes are recorded; the agent's own lease renewals and
+  # events are not. The agent's own other changes are recorded too (the policy can't tell them
+  # apart); Vector marks them person false.
+  - level: None
+    users: ["system:serviceaccount:cattle-system:cattle"]
+    resources:
+      - group: "coordination.k8s.io"
+        resources: ["leases"]
+      - group: ""
+        resources: ["events"]
+      - group: "events.k8s.io"
+        resources: ["events"]
+  - level: Metadata
+    users: ["system:serviceaccount:cattle-system:cattle"]
+    verbs: ["get", "list", "watch"]
+    resources:
+      - group: ""
+        resources: ["secrets"]
+  - level: Metadata
+    users: ["system:serviceaccount:cattle-system:cattle"]
     verbs: ["create", "update", "patch", "delete", "deletecollection"]
   # Machines: every other service account, the nodes, and the control plane's own
   # components. (users and userGroups in one rule must both match, so they are two rules.)
