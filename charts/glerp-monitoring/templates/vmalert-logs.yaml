@@ -1,3 +1,62 @@
+{{- /* The rendered rules, used for the ConfigMap and for the Deployment's checksum, so any
+change to a rule (values or this template) restarts vmalert, which reads rules only at start. */ -}}
+{{- define "glerp-monitoring.vmalertLogsRules" -}}
+{{- $kff := .Values.victoriaLogs.alerts.keepFiringFor | default "0s" -}}
+groups:
+  {{- if .Values.victoriaLogs.alerts.builtinRules }}
+  - name: logs.ssh
+    type: vlogs
+    interval: 5m
+    rules:
+      - alert: SSHLoginFailuresHigh
+        expr: '{log_source="auth"} ("Failed password" OR "Invalid user" OR "authentication failure") | stats by (cluster, host) count() as failures | filter failures:>={{ .Values.victoriaLogs.alerts.sshFailuresPer5m }}'
+        keep_firing_for: {{ $kff | quote }}
+        labels: {severity: warning, alert_type: security}
+        annotations:
+          summary: "Many failed SSH logins on {{ "{{" }} $labels.host {{ "}}" }} ({{ "{{" }} $labels.cluster {{ "}}" }})"
+          description: "{{ "{{" }} $value {{ "}}" }} failed SSH logins in one 5-minute window. Someone is guessing passwords or a script uses an old one. The alert stays open {{ $kff }} after the last such window. Search: {log_source=\"auth\"} host:{{ "{{" }} $labels.host {{ "}}" }} \"Failed password\""
+      - alert: SSHRootLogin
+        expr: '{log_source="auth"} "Accepted" "for root from" | stats by (cluster, host) count() as logins'
+        keep_firing_for: {{ $kff | quote }}
+        labels: {severity: warning, alert_type: security}
+        annotations:
+          summary: "Direct root SSH login on {{ "{{" }} $labels.host {{ "}}" }} ({{ "{{" }} $labels.cluster {{ "}}" }})"
+          description: "{{ "{{" }} $value {{ "}}" }} SSH login(s) as root in one 5-minute window. Admins should log in with their own account and use sudo. The alert stays open {{ $kff }} after the last one."
+  - name: logs.k8s-audit
+    type: vlogs
+    interval: 15m
+    rules:
+      - alert: SecretsOrPermissionsChangedByPerson
+        expr: '{log_source="k8s-audit"} person:=true objectRef.resource:in(secrets,roles,rolebindings,clusterroles,clusterrolebindings) verb:in(create,update,patch,delete,deletecollection) | rename objectRef.resource as resource, objectRef.namespace as namespace | stats by (cluster, actor, verb, resource, namespace) count() as events'
+        keep_firing_for: {{ $kff | quote }}
+        labels: {severity: info, alert_type: security}
+        annotations:
+          summary: "{{ "{{" }} $labels.actor {{ "}}" }} {{ "{{" }} $labels.verb {{ "}}" }} {{ "{{" }} $labels.resource {{ "}}" }} in {{ "{{" }} $labels.namespace {{ "}}" }} ({{ "{{" }} $labels.cluster {{ "}}" }})"
+          description: "A person (directly, through Rancher, as the node admin, or with a personal token) changed Secrets or permissions {{ "{{" }} $value {{ "}}" }} time(s) in one 15-minute window. Check it matches a Change Management task. The alert stays open {{ $kff }} after the last change."
+  {{- end }}
+  {{- if .Values.ingest.enabled }}
+  # Each intake sender's agent sends a heartbeat from every host every 5 minutes
+  # (vector.heartbeatSeconds). A 15-minute window with none, for ingest.silentFor more, means
+  # the sender's logs aren't arriving: Vector down, its password wrong or expired, or the
+  # sender's rate budget used up by a flood.
+  - name: logs.intake
+    type: vlogs
+    interval: 15m
+    rules:
+      {{- range $s := .Values.ingest.senders }}
+      - alert: LogSenderSilent
+        expr: '{log_source="heartbeat", cluster="{{ $s }}"} | stats count() as heartbeats | filter heartbeats:<1'
+        for: {{ $.Values.ingest.silentFor }}
+        labels: {severity: warning, alert_type: logging, cluster: {{ $s | quote }}}
+        annotations:
+          summary: "No logs from {{ $s }} through the log intake"
+          description: "No heartbeat from {{ $s }}'s Vector for about {{ $.Values.ingest.silentFor }} plus 15 minutes, so its audit and sign-in logs aren't arriving either. Check its Vector pods (cattle-monitoring-system), its glerp-ingest password, and 429 answers from the intake (a flood uses up the sender's rate budget). Search: {log_source=\"heartbeat\", cluster=\"{{ $s }}\"}"
+      {{- end }}
+  {{- end }}
+  {{- with .Values.victoriaLogs.alerts.rules }}
+  {{- toYaml . | nindent 2 }}
+  {{- end }}
+{{- end }}
 {{- if and .Values.victoriaLogs.enabled .Values.victoriaLogs.alerts.enabled }}
 {{- $name := printf "%s-vmalert-logs" .Release.Name }}
 {{- $kff := .Values.victoriaLogs.alerts.keepFiringFor | default "0s" }}
@@ -13,60 +72,7 @@ metadata:
     {{- include "glerp-monitoring.labels" . | nindent 4 }}
 data:
   rules.yaml: |
-    groups:
-      {{- if .Values.victoriaLogs.alerts.builtinRules }}
-      - name: logs.ssh
-        type: vlogs
-        interval: 5m
-        rules:
-          - alert: SSHLoginFailuresHigh
-            expr: '{log_source="auth"} ("Failed password" OR "Invalid user" OR "authentication failure") | stats by (cluster, host) count() as failures | filter failures:>={{ .Values.victoriaLogs.alerts.sshFailuresPer5m }}'
-            keep_firing_for: {{ $kff | quote }}
-            labels: {severity: warning, alert_type: security}
-            annotations:
-              summary: "Many failed SSH logins on {{ "{{" }} $labels.host {{ "}}" }} ({{ "{{" }} $labels.cluster {{ "}}" }})"
-              description: "{{ "{{" }} $value {{ "}}" }} failed SSH logins in one 5-minute window. Someone is guessing passwords or a script uses an old one. The alert stays open {{ $kff }} after the last such window. Search: {log_source=\"auth\"} host:{{ "{{" }} $labels.host {{ "}}" }} \"Failed password\""
-          - alert: SSHRootLogin
-            expr: '{log_source="auth"} "Accepted" "for root from" | stats by (cluster, host) count() as logins'
-            keep_firing_for: {{ $kff | quote }}
-            labels: {severity: warning, alert_type: security}
-            annotations:
-              summary: "Direct root SSH login on {{ "{{" }} $labels.host {{ "}}" }} ({{ "{{" }} $labels.cluster {{ "}}" }})"
-              description: "{{ "{{" }} $value {{ "}}" }} SSH login(s) as root in one 5-minute window. Admins should log in with their own account and use sudo. The alert stays open {{ $kff }} after the last one."
-      - name: logs.k8s-audit
-        type: vlogs
-        interval: 15m
-        rules:
-          - alert: SecretsOrPermissionsChangedByPerson
-            expr: '{log_source="k8s-audit"} person:=true objectRef.resource:in(secrets,roles,rolebindings,clusterroles,clusterrolebindings) verb:in(create,update,patch,delete,deletecollection) | rename objectRef.resource as resource, objectRef.namespace as namespace | stats by (cluster, actor, verb, resource, namespace) count() as events'
-            keep_firing_for: {{ $kff | quote }}
-            labels: {severity: info, alert_type: security}
-            annotations:
-              summary: "{{ "{{" }} $labels.actor {{ "}}" }} {{ "{{" }} $labels.verb {{ "}}" }} {{ "{{" }} $labels.resource {{ "}}" }} in {{ "{{" }} $labels.namespace {{ "}}" }} ({{ "{{" }} $labels.cluster {{ "}}" }})"
-              description: "A person (directly, through Rancher, as the node admin, or with a personal token) changed Secrets or permissions {{ "{{" }} $value {{ "}}" }} time(s) in one 15-minute window. Check it matches a Change Management task. The alert stays open {{ $kff }} after the last change."
-      {{- end }}
-      {{- if .Values.ingest.enabled }}
-      # Each intake sender's agent sends a heartbeat from every host every 5 minutes
-      # (vector.heartbeatSeconds). A 15-minute window with none, for ingest.silentFor more, means
-      # the sender's logs aren't arriving: Vector down, its password wrong or expired, or the
-      # sender's rate budget used up by a flood.
-      - name: logs.intake
-        type: vlogs
-        interval: 15m
-        rules:
-          {{- range $s := .Values.ingest.senders }}
-          - alert: LogSenderSilent
-            expr: '{log_source="heartbeat", cluster="{{ $s }}"} | stats count() as heartbeats | filter heartbeats:<1'
-            for: {{ $.Values.ingest.silentFor }}
-            labels: {severity: warning, alert_type: logging, cluster: {{ $s | quote }}}
-            annotations:
-              summary: "No logs from {{ $s }} through the log intake"
-              description: "No heartbeat from {{ $s }}'s Vector for about {{ $.Values.ingest.silentFor }} plus 15 minutes, so its audit and sign-in logs aren't arriving either. Check its Vector pods (cattle-monitoring-system), its glerp-ingest password, and 429 answers from the intake (a flood uses up the sender's rate budget). Search: {log_source=\"heartbeat\", cluster=\"{{ $s }}\"}"
-          {{- end }}
-      {{- end }}
-      {{- with .Values.victoriaLogs.alerts.rules }}
-      {{- toYaml . | nindent 6 }}
-      {{- end }}
+    {{- include "glerp-monitoring.vmalertLogsRules" . | nindent 4 }}
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -88,7 +94,7 @@ spec:
         app.kubernetes.io/name: vmalert-logs
         app.kubernetes.io/instance: {{ .Release.Name }}
       annotations:
-        checksum/rules: {{ toYaml .Values.victoriaLogs.alerts | sha256sum }}
+        checksum/rules: {{ include "glerp-monitoring.vmalertLogsRules" . | sha256sum }}
         {{- if .Values.ingest.enabled }}
         checksum/intake: {{ toYaml (list .Values.ingest.senders .Values.ingest.silentFor) | sha256sum }}
         {{- end }}
