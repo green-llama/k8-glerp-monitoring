@@ -194,6 +194,14 @@ karma:
     - "alertname!=DeadManSwitch"
     - "alertname!=InfoInhibitor"
     - "alertname!=AlertingWorks"
+  # Receivers whose copy of an alert Karma leaves out: regular expressions that must match the
+  # whole receiver name (<namespace>/<AlertmanagerConfig name>/<receiver>). An outage alert
+  # (page: telegram) goes to both messaging-critical and email-alerts, and Karma lists an alert
+  # once per receiver, so each outage showed twice. An alert whose only receivers are hidden
+  # doesn't show at all: every page: telegram rule also has a severity, so it reaches
+  # email-alerts too. [] shows every receiver.
+  hiddenReceivers:
+    - ".*/messaging-critical"
   resources:
     requests: {cpu: 10m, memory: 32Mi}
     limits: {memory: 128Mi}

@@ -108,6 +108,11 @@ annotations:
 filters:
   default:
     {{- toYaml .Values.karma.defaultFilters | nindent 4 }}
+{{- with .Values.karma.hiddenReceivers }}
+receivers:
+  strip_re:
+    {{- toYaml . | nindent 4 }}
+{{- end }}
 labels:
   color:
     unique: [cluster]

@@ -37,6 +37,23 @@ glerpIssue:
 - The route lives in `traefik-system` beside the other public routes, with the wildcard certificate, and points at Karma's Service in `glerp-monitoring`.
 - On production, external-dns publishes the name by itself. Set `externalDnsTarget` only where external-dns needs telling, as for the report server.
 
+## One row per alert
+
+Karma lists an alert once for each receiver it goes to. An outage alert (`page: telegram`) goes to both the Telegram receiver and email, so it showed twice. `karma.hiddenReceivers` (since 3.0.0-rc.17) leaves out every receiver whose full name matches one of its regular expressions. The name is `<namespace>/<AlertmanagerConfig name>/<receiver>`, and a pattern must match all of it, hence the leading `.*/`:
+
+```yaml
+karma:
+  hiddenReceivers: [".*/messaging-critical"]   # the default
+```
+
+An alert whose only receivers are hidden doesn't show at all. Every `page: telegram` rule also has a severity, so it always reaches `email-alerts` and stays visible. A new outage rule needs a severity too.
+
+Tested 2026-12-30 with Karma v0.134 and Alertmanager v0.30.0, with receivers named the way the agent's AlertmanagerConfig names them:
+- An outage alert showed once, under email.
+- A warning still showed.
+- An alert sent only to Telegram was hidden.
+- A bare `messaging-critical` matched nothing.
+
 ## Who made a silence
 
 Karma sits behind the same Google sign-in as Maintenance Admin (`google-mfa`). That middleware passes the signed-in email in `X-Forwarded-User`, checked on production on 2026-12-24. Karma takes it as the author of each silence, so silences carry the person's email rather than a typed name.
@@ -51,6 +68,7 @@ Silences that Maintenance Admin makes for maintenance windows are signed with th
 
 - The page asks for the Google sign-in, then lists the alerts with no red banner (top right: one Alertmanager, connected).
 - `DeadManSwitch` ([dead-man-switch.md](dead-man-switch.md)), `Watchdog` and `InfoInhibitor` are hidden by default (`karma.defaultFilters`).
+- An outage alert (for example `ServerHardwareCritical`) shows once, under the email receiver.
 - A silence made in Karma shows your email as its author, and expiring it in Karma ends it.
 - The **glerp_issue** link on an alert opens a filled-in "new Issue" page on greenllama.tech.
 
