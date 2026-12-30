@@ -7,7 +7,7 @@ The steps behind "Open a GLerp Issue for every real problem" in the [alert respo
 ## 1. From the alert
 
 1. In Karma, open the alert and acknowledge it (a silence with a short comment, for example "looking at it").
-2. Click the alert's **glerp_issue** link. greenllama.tech opens a new Issue with:
+2. Click the **glerp_issue** link shown on the alert (since glerp-monitoring 3.0.0-rc.18; before, it was in the menu behind the alert's time). greenllama.tech opens a new Issue with:
    - **Issue Type:** Infrastructure Alert
    - **Subject:** `[cluster] AlertName site-or-node`, for example `[prod] GLerpSiteDown beltonparks`
 3. Fill in the description: what the alert said, what you saw, and what you did. Don't paste client data, passwords or tokens.

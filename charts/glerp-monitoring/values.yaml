@@ -493,7 +493,7 @@ ghcrRegistryAuth:
           glerp.io/private-registry: "true"
 
 # ── Links from alerts to GLerp ────────────────────────────────────────────────
-# Adds a "glerp_issue" annotation (a URL) to GLerp rules; Karma shows it as an action, which
+# Adds a "glerp_issue" annotation (a URL) to GLerp rules; Karma shows it as a link on the alert, which
 # opens a new GLerp Issue with the subject filled in. Empty baseUrl = no link.
 glerpIssue:
   baseUrl: ""                # e.g. https://greenllama.tech

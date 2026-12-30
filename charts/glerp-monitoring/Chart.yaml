@@ -9,11 +9,13 @@ description: >
   production. Alert rules and alert delivery are in glerp-monitoring-agent. New sites are found
   by labelling their Service.
 type: application
-version: 3.0.0-rc.17
-appVersion: "3.0.0-rc.17"
+version: 3.0.0-rc.18
+appVersion: "3.0.0-rc.18"
 annotations:
   artifacthub.io/prerelease: "true"
   artifacthub.io/changes: |
+    - kind: changed
+      description: "Karma shows the glerp_issue link (open a new GLerp Issue) on the alert itself. It was one of Karma's annotation actions, which Karma puts in the alert's time menu, where it was hard to find"
     - kind: fixed
       description: "Karma shows each outage alert once. Karma lists an alert once per receiver, and an outage (page: telegram) goes to both the Telegram receiver and email, so it showed twice. karma.hiddenReceivers (default: the messaging-critical receiver) leaves the Telegram copy out; the email copy stays. Every page: telegram rule also has a severity, so it always has the email copy"
     - kind: fixed

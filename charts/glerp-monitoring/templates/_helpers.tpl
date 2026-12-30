@@ -92,8 +92,9 @@ glerp_issue: '{{ trimSuffix "/" . }}/app/issue/new?issue_type={{ urlquery $.Valu
 
 {{/*
 Karma config: this cluster's Alertmanager. proxy: true sends silence requests through Karma,
-so browsers never reach the Alertmanager. The glerp_issue
-annotation shows as an action link on each alert.
+so browsers never reach the Alertmanager. The glerp_issue annotation, a URL, shows as a link
+on the alert itself. It is deliberately not one of Karma's annotations.actions: those go in
+the alert's time menu, where nobody found it (owner, 2026-12-30).
 */}}
 {{- define "glerp-monitoring.karmaConfig" -}}
 alertmanager:
@@ -103,8 +104,6 @@ alertmanager:
       uri: {{ .Values.karma.alertmanagerUrl | quote }}
       timeout: 20s
       proxy: true
-annotations:
-  actions: [glerp_issue]
 filters:
   default:
     {{- toYaml .Values.karma.defaultFilters | nindent 4 }}
