@@ -1,3 +1,4 @@
+{{- define "glerp-monitoring.rules.customer-storage" }}
 {{- if .Values.alerts.customerStorage }}
 apiVersion: monitoring.coreos.com/v1
 kind: PrometheusRule
@@ -33,7 +34,6 @@ spec:
             alert_type: storage
             cluster: {{ .Values.cluster.name | quote }}
           annotations:
-            {{- include "glerp-monitoring.issueLink" $ }}
             summary: >-
               Namespace {{ "{{" }} $labels.claimnamespace {{ "}}" }} Longhorn usage
               above {{ .Values.alerts.customerLonghornWarningPct }}%
@@ -58,7 +58,6 @@ spec:
             alert_type: storage
             cluster: {{ .Values.cluster.name | quote }}
           annotations:
-            {{- include "glerp-monitoring.issueLink" $ }}
             summary: >-
               CRITICAL: Namespace {{ "{{" }} $labels.claimnamespace {{ "}}" }} has
               exceeded its Longhorn allotment
@@ -81,7 +80,6 @@ spec:
             alert_type: storage
             cluster: {{ .Values.cluster.name | quote }}
           annotations:
-            {{- include "glerp-monitoring.issueLink" $ }}
             summary: >-
               MinIO tenant in {{ "{{" }} $labels.namespace {{ "}}" }} above
               {{ .Values.alerts.minioUsageWarningPct }}% capacity
@@ -102,7 +100,6 @@ spec:
             alert_type: storage
             cluster: {{ .Values.cluster.name | quote }}
           annotations:
-            {{- include "glerp-monitoring.issueLink" $ }}
             summary: >-
               CRITICAL: MinIO tenant in {{ "{{" }} $labels.namespace {{ "}}" }} above
               {{ .Values.alerts.minioUsageCriticalPct }}% capacity
@@ -111,3 +108,5 @@ spec:
               is using {{ "{{" }} $value | printf "%.1f" {{ "}}" }}% of usable capacity
               (threshold: {{ .Values.alerts.minioUsageCriticalPct }}%).
 {{- end }}
+{{ end }}
+{{- include "glerp-monitoring.withIssueLinks" (list $ (include "glerp-monitoring.rules.customer-storage" .)) }}

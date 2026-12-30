@@ -46,3 +46,21 @@ An audit-only sender (no `generalUrl`, with `basicAuthSecret`) has no pod-log tr
 only `validate` applies to it. Render it with
 `--set vector.sink.auditUrl=https://ingest.example.com/vlogs-audit --set vector.sink.basicAuthSecret=glerp-ingest-client`
 instead of the two URLs, and run the `validate` line.
+
+## GLerp Issue link
+
+With `glerpIssue.baseUrl` set, every alert rule gets a `glerp_issue` link (docs/alert-to-issue.md).
+`issue_link_check.py` puts each rule's annotations on a test alert with sample labels, lets
+promtool fill them in, and checks every link: Subject `[cluster] AlertName node-1`, a Priority,
+a Description, and nothing left unfilled. For this chart:
+
+```bash
+mkdir -p /tmp/il
+helm template t . --set cluster.name=gl-dev2 --set glerpIssue.baseUrl=https://greenllama.tech --set harvester.enabled=true --set directpv.enabled=true \
+  --set emailDigest.velero=true --set emailDigest.rancherBackup=true \
+  | python3 tests/issue_link_check.py prepare /tmp/il
+docker run --rm -v /tmp/il:/il:z -w /il --entrypoint promtool prom/prometheus:v3.5.0 test rules test.yaml > /tmp/il/out.txt 2>&1
+python3 tests/issue_link_check.py check /tmp/il
+```
+
+promtool reports every test alert as unexpected and exits 1; that output is what the check reads.

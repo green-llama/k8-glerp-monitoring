@@ -1,3 +1,4 @@
+{{- define "glerp-monitoring.rules.internet" }}
 apiVersion: monitoring.coreos.com/v1
 kind: PrometheusRule
 metadata:
@@ -21,7 +22,6 @@ spec:
             cluster: {{ $.Values.cluster.name | quote }}
             namespace: {{ .Values.namespace }}
           annotations:
-            {{- include "glerp-monitoring.issueLink" $ }}
             summary: "ISP / Internet connectivity LOST ({{ .Values.cluster.name }})"
             description: >
               More than half of the external internet probes ({{ join ", " .Values.internetProbes.targets }})
@@ -40,10 +40,11 @@ spec:
             cluster: {{ $.Values.cluster.name | quote }}
             namespace: {{ .Values.namespace }}
           annotations:
-            {{- include "glerp-monitoring.issueLink" $ }}
             summary: "One external internet probe is failing ({{ .Values.cluster.name }})"
             description: >
               One of the external probe targets is failing for 10+ minutes.
               This is not a full ISP outage and does not suppress site alerts.
               Check: {{ "{{" }} $labels.instance {{ "}}" }}
 
+{{ end }}
+{{- include "glerp-monitoring.withIssueLinks" (list $ (include "glerp-monitoring.rules.internet" .)) }}

@@ -6,7 +6,7 @@ Karma shows a cluster's alerts on one screen. It groups and de-duplicates them, 
 |---|---|---|
 | Acknowledge | silence the alert with a comment ("looking at it") for a few hours | no more emails or Telegram messages for it; the silence shows who and why |
 | Defer | silence with a longer expiry and a reason | returns by itself when the silence ends |
-| Make a GLerp Issue | the **glerp_issue** link shown on the alert | opens a new Issue on greenllama.tech with the subject filled in; save it by hand |
+| Make a GLerp Issue | the **glerp_issue** link shown on the alert | opens a new Issue on greenllama.tech with the type, priority, subject and description filled in; save it by hand |
 
 Karma doesn't route or send anything: Alertmanager is still the only thing that sends email and Telegram.
 

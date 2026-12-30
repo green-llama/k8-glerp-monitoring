@@ -494,10 +494,18 @@ ghcrRegistryAuth:
 
 # ── Links from alerts to GLerp ────────────────────────────────────────────────
 # Adds a "glerp_issue" annotation (a URL) to GLerp rules; Karma shows it as a link on the alert, which
-# opens a new GLerp Issue with the subject filled in. Empty baseUrl = no link.
+# opens a new GLerp Issue with the type, priority, subject and description filled in
+# (docs/alert-to-issue.md). Empty baseUrl = no link.
 glerpIssue:
   baseUrl: ""                # e.g. https://greenllama.tech
   issueType: "Infrastructure Alert"
+  # Issue Priority by the rule's severity label; "none" = rules without one (the weekly
+  # heartbeat). Each name must be an Issue Priority in GLerp; empty leaves Priority blank.
+  priority:
+    critical: High
+    warning: Medium
+    info: Low
+    none: Low
 
 # ── Blackbox Exporter subchart values ─────────────────────────────────────────
 blackbox-exporter:

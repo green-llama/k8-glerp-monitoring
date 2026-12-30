@@ -107,18 +107,94 @@ weekdays: [{{ range $i, $d := $days }}{{ if $i }}, {{ end }}{{ index $names (int
 {{- end }}
 
 {{/*
-"glerp_issue" annotation for a rule: a link that opens a new GLerp Issue with the subject
-filled in ("[cluster] AlertName site"). Rendered only when glerpIssue.baseUrl is set.
-Usage, as the last line of a rule's annotations block:  {{- include "glerp-monitoring-agent.issueLink" $ }}
-It adds its own newline and indentation, so when it is off it leaves no blank line behind.
+"glerp_issue" links. With glerpIssue.baseUrl set, every alert rule of a PrometheusRule gets a
+glerp_issue annotation: a link that opens a new GLerp Issue with Issue Type, Priority (from the
+rule's severity, glerpIssue.priority), Subject ("[cluster] AlertName site, node or host") and a
+Description filled in. The Description holds what the alert knows, for the person or LLM working
+the Issue: the summary, the details, the condition (PromQL) and the alert's labels and value.
+Label values that are bare IPv4 addresses (an instance address) are left out: IP addresses
+stay out of GLerp records, and the node or host label names the machine.
+
+The chart writes the rule's cluster, alert name, severity and condition into the link when it
+renders the rule: in an annotation, Prometheus's $labels holds only the query result's labels,
+not the rule's own labels or its alertname. Values that Prometheus fills in when the alert fires
+($labels.node, $value, ...) are HTML-escaped and URL-encoded by Prometheus.
+
+Usage: a rule file is a define, and renders
+  {{- include "glerp-monitoring-agent.withIssueLinks" (list $ (include "<that define>" .)) }}
+Without baseUrl the rules are output unchanged.
 */}}
-{{- define "glerp-monitoring-agent.issueLink" -}}
-{{- with include "glerp-monitoring-agent.issueLinkText" . }}{{ . | nindent 12 }}{{ end }}
+{{- define "glerp-monitoring-agent.withIssueLinks" -}}
+{{- $root := index . 0 -}}
+{{- $doc := index . 1 -}}
+{{- if and $root.Values.glerpIssue.baseUrl (trim $doc) -}}
+{{- $d := fromYaml $doc -}}
+{{- if hasKey $d "Error" }}{{ fail (printf "glerpIssue: rule file does not parse: %s" $d.Error) }}{{ end -}}
+{{- range $g := $d.spec.groups -}}
+{{- range $r := $g.rules -}}
+{{- if $r.alert -}}
+{{- if not $r.annotations }}{{ $_ := set $r "annotations" dict }}{{ end -}}
+{{- $_ := set $r.annotations "glerp_issue" (include "glerp-monitoring-agent.issueUrl" (list $root $r)) -}}
+{{- end -}}
+{{- end -}}
+{{- end }}
+{{ toYaml $d }}
+{{- else }}
+{{ $doc }}
+{{- end -}}
 {{- end }}
 
-{{- define "glerp-monitoring-agent.issueLinkText" -}}
-{{- with .Values.glerpIssue.baseUrl -}}
-glerp_issue: '{{ trimSuffix "/" . }}/app/issue/new?issue_type={{ urlquery $.Values.glerpIssue.issueType }}&subject={{ "{{" }} printf "[%s] %s %s" $labels.cluster $labels.alertname (or $labels.site $labels.schedule $labels.node $labels.host $labels.instance "") | urlquery {{ "}}" }}'
+{{- define "glerp-monitoring-agent.issueUrl" -}}
+{{- $root := index . 0 -}}
+{{- $r := index . 1 -}}
+{{- $v := $root.Values.glerpIssue -}}
+{{- $l := $r.labels | default dict -}}
+{{- $a := $r.annotations | default dict -}}
+{{- $sev := $l.severity | default "" -}}
+{{- $prio := get ($v.priority | default dict) ($sev | default "none") -}}
+{{- trimSuffix "/" $v.baseUrl }}/app/issue/new?issue_type={{ urlquery $v.issueType }}
+{{- with $prio }}&priority={{ urlquery . }}{{ end -}}
+&subject={{ urlquery (printf "[%s] %s" ($l.cluster | default "") $r.alert) }}
+{{- include "glerp-monitoring-agent.act" "with or $labels.site $labels.schedule $labels.node $labels.host $labels.instance" }}+{{ include "glerp-monitoring-agent.act" ". | urlquery" }}{{ include "glerp-monitoring-agent.act" "end" -}}
+&description=
+{{- urlquery "<p><b>Alert:</b> " }}{{ $r.alert | html | urlquery }}
+{{- urlquery "<br><b>Cluster:</b> " }}{{ $l.cluster | default "" | html | urlquery }}
+{{- urlquery "<br><b>Severity:</b> " }}{{ $sev | default "none" | html | urlquery }}
+{{- with $l.alert_type }}{{ urlquery "<br><b>Type:</b> " }}{{ . | html | urlquery }}{{ end }}
+{{- urlquery "</p>" }}
+{{- with $a.summary }}{{ urlquery "<p><b>Summary:</b> " }}{{ include "glerp-monitoring-agent.encodeTemplateText" . }}{{ urlquery "</p>" }}{{ end }}
+{{- with $a.description }}{{ urlquery "<p><b>Details:</b> " }}{{ include "glerp-monitoring-agent.encodeTemplateText" . }}{{ urlquery "</p>" }}{{ end }}
+{{- urlquery "<p><b>Condition</b> (PromQL" }}{{ with $r.for }}{{ printf ", true for %s" . | urlquery }}{{ end }}{{ urlquery "):</p><pre>" }}{{ trim (toString $r.expr) | html | urlquery }}{{ urlquery "</pre>" }}
+{{- urlquery "<p><b>Labels:</b>" }}{{ include "glerp-monitoring-agent.act" "range $k, $v := $labels" }}{{ include "glerp-monitoring-agent.act" `if and (ne $k "__name__") (not (match "^[0-9]{1,3}([.][0-9]{1,3}){3}(:[0-9]+)?$" $v))` }}{{ urlquery "<br>" }}{{ include "glerp-monitoring-agent.act" "$k | html | urlquery" }}{{ urlquery ": " }}{{ include "glerp-monitoring-agent.act" "$v | html | urlquery" }}{{ include "glerp-monitoring-agent.act" "end" }}{{ include "glerp-monitoring-agent.act" "end" }}{{ urlquery "</p>" }}
+{{- urlquery "<p><b>Value at last evaluation:</b> " }}{{ include "glerp-monitoring-agent.act" `$value | printf "%.6g" | urlquery` }}{{ urlquery "</p>" }}
+{{- end }}
+
+{{/* A Prometheus template action: {{ <text> }}. */}}
+{{- define "glerp-monitoring-agent.act" -}}{{ printf "{{ %s }}" . }}{{- end }}
+
+{{/*
+Prometheus template text (an annotation) as a link value: the fixed text is HTML-escaped and
+URL-encoded here; each action that outputs a value is HTML-escaped and URL-encoded by Prometheus.
+Control actions (if, else, end, range, with, ...) and variable assignments stay as they are.
+*/}}
+{{- define "glerp-monitoring-agent.encodeTemplateText" -}}
+{{- $s := toString . -}}
+{{- $acts := regexFindAll `(?s)\{\{.*?\}\}` $s -1 -}}
+{{- $lits := regexSplit `(?s)\{\{.*?\}\}` $s -1 -}}
+{{- range $i, $lit := $lits -}}
+{{- $lit | html | urlquery -}}
+{{- if lt $i (len $acts) -}}
+{{- $in := index $acts $i | trimPrefix "{{" | trimSuffix "}}" -}}
+{{- $lt := "" -}}{{- $rt := "" -}}
+{{- if hasPrefix "-" $in }}{{ $lt = "-" }}{{ $in = trimPrefix "-" $in }}{{ end -}}
+{{- if hasSuffix "-" $in }}{{ $rt = "-" }}{{ $in = trimSuffix "-" $in }}{{ end -}}
+{{- $in = trim $in -}}
+{{- if or (regexMatch `^(if|else|end|range|with|define|template|block|break|continue)\b` $in) (regexMatch `^\$[A-Za-z0-9_]*\s*:?=` $in) -}}
+{{- printf "{{%s %s %s}}" $lt $in $rt -}}
+{{- else -}}
+{{- printf "{{%s (%s) | html | urlquery %s}}" $lt $in $rt -}}
+{{- end -}}
+{{- end -}}
 {{- end -}}
 {{- end }}
 

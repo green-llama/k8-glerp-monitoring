@@ -91,6 +91,13 @@ grafana:
 glerpIssue:
   baseUrl: ""                # https://greenllama.tech
   issueType: "Infrastructure Alert"
+  # Issue Priority by the rule's severity label; "none" = rules without one (the weekly
+  # heartbeat). Each name must be an Issue Priority in GLerp; empty leaves Priority blank.
+  priority:
+    critical: High
+    warning: Medium
+    info: Low
+    none: Low
 
 # ── Secrets from this cluster's Vault (ESO) ──────────────────────────────────
 # Read with readStore (ExternalSecret keys: <mount>/data/<path>/...); written once with

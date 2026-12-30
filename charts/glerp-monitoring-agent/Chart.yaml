@@ -8,11 +8,13 @@ description: >
   alert delivery (email, Telegram for outages, the daily email, the dead-man ping), and Vector
   for the cluster's logs.
 type: application
-version: 1.0.0-rc.17
-appVersion: "1.0.0-rc.17"
+version: 1.0.0-rc.18
+appVersion: "1.0.0-rc.18"
 annotations:
   artifacthub.io/prerelease: "true"
   artifacthub.io/changes: |
+    - kind: fixed
+      description: "The glerp_issue link fills in the whole new GLerp Issue: Subject with the cluster and alert name (they were empty: in an annotation, Prometheus's $labels has only the query result's labels), Priority from the rule's severity (new glerpIssue.priority: critical High, warning Medium, other Low), and a Description with the alert's summary, details, condition (PromQL), labels and value. The chart now adds the link to every alert rule when it renders the rules, instead of a line in each rule. Without glerpIssue.baseUrl the rules are unchanged"
     - kind: fixed
       description: "Service accounts in kube-system are never counted as people when acting for themselves. The controller-manager's per-controller accounts (for example daemon-set-controller, clusterrole-aggregation-controller, token-cleaner) and the network plugin's host token (canal) use tokens not bound to a pod, so the kubeconfig-token rule counted them as people: on Harvester after rc.16 they showed as actors, and ClusterRole or Secret changes by them would have raised SecretsOrPermissionsChangedByPerson. With the default filter their events are no longer sent"
     - kind: added

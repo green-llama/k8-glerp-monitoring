@@ -1,3 +1,4 @@
+{{- define "glerp-monitoring-agent.rules.harvester" }}
 {{- if .Values.harvester.enabled }}
 {{- /*
 Rules for Harvester's own monitoring. Not installed with the chart: rendered and applied to
@@ -28,7 +29,6 @@ spec:
             alert_type: harvester
             cluster: {{ .Values.cluster.name | quote }}
           annotations:
-            {{- include "glerp-monitoring-agent.issueLink" $ }}
             summary: "Harvester host DOWN: {{ "{{" }} $labels.node {{ "}}" }}"
             description: >-
               Harvester host {{ "{{" }} $labels.node {{ "}}" }} has not been Ready for
@@ -36,3 +36,5 @@ spec:
               RKE2 cluster nodes, may be down or moving to other hosts. Check the Harvester UI
               and the server's iDRAC.
 {{- end }}
+{{ end }}
+{{- include "glerp-monitoring-agent.withIssueLinks" (list $ (include "glerp-monitoring-agent.rules.harvester" .)) }}

@@ -1,3 +1,4 @@
+{{- define "glerp-monitoring.rules.glerp" }}
 apiVersion: monitoring.coreos.com/v1
 kind: PrometheusRule
 metadata:
@@ -24,7 +25,6 @@ spec:
             cluster: {{ $.Values.cluster.name | quote }}
             namespace: {{ .Values.namespace }}
           annotations:
-            {{- include "glerp-monitoring.issueLink" $ }}
             summary: "GLerp site DOWN: {{ "{{" }} $labels.site {{ "}}" }}"
             description: >
               The GLerp site {{ "{{" }} $labels.site {{ "}}" }} ({{ "{{" }} $labels.instance {{ "}}" }})
@@ -47,7 +47,6 @@ spec:
             cluster: {{ $.Values.cluster.name | quote }}
             namespace: {{ .Values.namespace }}
           annotations:
-            {{- include "glerp-monitoring.issueLink" $ }}
             summary: "GLerp site DEGRADED: {{ "{{" }} $labels.site {{ "}}" }}"
             description: >
               The GLerp site {{ "{{" }} $labels.site {{ "}}" }} is accepting HTTP connections
@@ -68,7 +67,6 @@ spec:
             cluster: {{ $.Values.cluster.name | quote }}
             namespace: {{ .Values.namespace }}
           annotations:
-            {{- include "glerp-monitoring.issueLink" $ }}
             summary: "GLerp site DOWN (ISP outage suspected): {{ "{{" }} $labels.site {{ "}}" }}"
             description: >
               The GLerp site {{ "{{" }} $labels.site {{ "}}" }} is not responding AND the majority
@@ -86,9 +84,10 @@ spec:
             cluster: {{ $.Values.cluster.name | quote }}
             namespace: {{ .Values.namespace }}
           annotations:
-            {{- include "glerp-monitoring.issueLink" $ }}
             summary: "TLS cert expiring in < 30 days: {{ "{{" }} $labels.site {{ "}}" }}"
             description: >
               The TLS certificate for {{ "{{" }} $labels.instance {{ "}}" }} expires in
               {{ "{{" }} $value | printf "%.0f" {{ "}}" }} days. Renew it before it expires to
               avoid site downtime.
+{{ end }}
+{{- include "glerp-monitoring.withIssueLinks" (list $ (include "glerp-monitoring.rules.glerp" .)) }}
