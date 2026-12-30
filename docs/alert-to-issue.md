@@ -26,6 +26,6 @@ Link back: add a comment on the Issue with the task number.
 
 Close the Issue when the alert has resolved and the cause is understood or accepted. Say which in the resolution, for example "disk cleaned up, rule threshold unchanged" or "ISP outage, nothing to fix on our side". If the alert was noise, note what was tuned (threshold, `for:` time) so the quarterly noise review can see it.
 
-## Not yet checked
+## Checked
 
-That the link opens the form with the Issue Type and Subject already filled in has not been tried in a browser yet. It uses Frappe's standard `/app/issue/new?field=value` form route. Try it once the Issue Type exists.
+2026-12-30, by the owner, signed in to greenllama.tech: the link's form route (`/app/issue/new?issue_type=Infrastructure+Alert&subject=...`) opened a new Issue with the Issue Type and Subject already filled in.
