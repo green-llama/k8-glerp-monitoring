@@ -30,7 +30,7 @@ Tested 2026-12-29 against kube-apiserver v1.33.5 with etcd, in batch mode: 39 re
 
 ### The agent's Vector on RKE2 clusters
 
-The agent's Vector filters the audit log to people's requests by default (`vector.auditLog.keepSystemAccounts: false`), which suits Harvester's own, noisy policy. On RKE2 clusters with this policy the policy already selects, and the "by anyone" rows include service accounts, so set `vector.auditLog.keepSystemAccounts: true` there. Bodies are removed in Vector either way.
+The agent's Vector filters the audit log to people's requests by default (`vector.auditLog.keepSystemAccounts: false`), which suits Harvester's own, noisy policy. On RKE2 clusters with this policy the policy already selects, and the "by anyone" rows include service accounts, so dev and production set `vector.auditLog.keepSystemAccounts: true`. The management cluster keeps the default `false` (owner decision 2026-12-30): its service-account rows stay only in its servers' own audit files, and only people's and refused requests go to production's store. Bodies are removed in Vector either way.
 
 ## On each control-plane node
 
@@ -59,7 +59,7 @@ Restarting `rke2-server` on a control-plane node is not routine. On dev (2026-12
 
 ## Rollout
 
-Dev, then the management cluster, then production, in a quiet-hours window, one node at a time, the node holding the API's keepalived address last. Each cluster's agent gets `vector.auditLog.keepSystemAccounts: true` first.
+Dev, then the management cluster, then production, in a quiet-hours window, one node at a time, the node holding the API's keepalived address last. Each cluster's agent gets `vector.auditLog.keepSystemAccounts: true` first; the management cluster went back to `false` after its rollout (2026-12-30).
 
 Before each node, read the checks and go on only if they pass: etcd WAL fsync and commit p99 on every member under about 20 ms, every member reporting one leader, no Longhorn write-conflict (409) storm, volumes healthy, `/readyz` ok.
 
