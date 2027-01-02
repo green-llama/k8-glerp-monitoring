@@ -253,6 +253,7 @@ Nothing is typed in by hand since 3.0:
 - **Sign-in** is the Google sign-in in front of the page (`google-mfa`). The form takes the user from the `X-Forwarded-User` header it sets, and each window records who scheduled it. A NetworkPolicy lets only Traefik reach the pod, so nobody inside the cluster can send that header.
 - **The Grafana token** is made by ESO's Grafana generator: the service account `glerp-maintenance-admin` (Editor), using Grafana's admin login from Rancher Monitoring's Secret `grafana-admin`. Rancher's Grafana must accept that login on its API: set `grafana.grafana.ini.auth.basic.enabled: true` in Rancher Monitoring's values first.
 - **Silences** go to this cluster's Alertmanager, limited to this cluster.
+- **A record of each window** goes to the audit log store: every create and delete prints one JSON line (who, site, start and end in UTC, reason), which glerp-monitoring-agent's Vector sends there (`log_source="maintenance-window"`, kept a year). Grafana's database, where the windows themselves live, has no backup.
 
 ### Step A — Enable in Helm values
 

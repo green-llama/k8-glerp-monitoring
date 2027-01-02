@@ -15,7 +15,7 @@ Vector adds a `cluster` field to every event, from the agent's `cluster.name`. T
 | Store | Holds | Kept | Volume |
 |---|---|---|---|
 | `vlogs` | pod logs from the system namespaces (`vector.namespaces`: kube-system, Rancher, Longhorn, Velero, Traefik, Vault, ESO, cert-manager, Istio, glerp-monitoring), less `vector.excludeContainers` and the info lines of `vector.warningsOnlyContainers` | 90 days | 50Gi |
-| `vlogs-audit` | Kubernetes API audit log (control-plane nodes, once RKE2 writes one); sign-in and privilege lines from each node's journal (syslog facilities auth and authpriv: SSH, sudo, su, PAM, logind) | 1 year | 20Gi |
+| `vlogs-audit` | Kubernetes API audit log (control-plane nodes, once RKE2 writes one); sign-in and privilege lines from each node's journal (syslog facilities auth and authpriv: SSH, sudo, su, PAM, logind); Maintenance Admin's record of each maintenance window created or deleted (`log_source="maintenance-window"`) | 1 year | 20Gi |
 
 VictoriaLogs has one retention period per instance, which is why there are two stores. Each store also deletes its oldest data before its volume is 85 % full (`victoriaLogs.maxDiskUsagePercent`), whatever the retention.
 
@@ -158,6 +158,7 @@ Tested on dev on 2026-12-26, with a copy of a store and the same policy in a tes
 Examples (LogsQL; pick the time range at the top of the page):
 - `* | stats by (log_source, namespace) count()`: what is arriving
 - `{log_source="auth"} "Failed password"`: failed SSH logins
+- `{log_source="maintenance-window"}`: maintenance windows created and deleted, with who, site, times and reason (audit store)
 - `{log_source="auth", host="<node>"} "Accepted"`: SSH logins on one node
 - `{log_source="k8s", namespace="velero"} error`: Velero errors
 - `{log_source="k8s-audit"} objectRef.resource:secrets -user.username:~"^system:"`: Secret access by people (once the audit log is on)

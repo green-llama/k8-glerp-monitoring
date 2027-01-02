@@ -8,11 +8,13 @@ description: >
   alert delivery (email, Telegram for outages, the daily email, the dead-man ping), and Vector
   for the cluster's logs.
 type: application
-version: 1.0.0-rc.18
-appVersion: "1.0.0-rc.18"
+version: 1.0.0-rc.19
+appVersion: "1.0.0-rc.19"
 annotations:
   artifacthub.io/prerelease: "true"
   artifacthub.io/changes: |
+    - kind: added
+      description: "Maintenance Admin's maintenance-window records go to the audit store (log_source maintenance-window, kept a year): the lines of container maintenance-admin that start {\"event\":\"maintenance-window\"}, with an allow-list of fields (action, user, site, start, end, reason, window_reason, silence_id, annotation_id, result, errors). They are kept out of the general store. Needs glerp-monitoring 3.0.0-rc.20 or later to produce them"
     - kind: fixed
       description: "The glerp_issue link fills in the whole new GLerp Issue: Subject with the cluster and alert name (they were empty: in an annotation, Prometheus's $labels has only the query result's labels), Priority from the rule's severity (new glerpIssue.priority: critical High, warning Medium, other Low), and a Description with the alert's summary, details, condition (PromQL), labels and value. The chart now adds the link to every alert rule when it renders the rules, instead of a line in each rule. Without glerpIssue.baseUrl the rules are unchanged"
     - kind: fixed

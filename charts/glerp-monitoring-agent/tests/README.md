@@ -24,7 +24,7 @@ annotations stay simple. The mount exclusion is set so node_filesystem_test.yaml
 are removed, non-JSON audit lines are dropped, SSH journal entries are trimmed, and customer
 namespaces and excluded containers are dropped. It also checks that the warnings-only
 containers lose their info lines (logrus, slog and klog formats) but keep warnings and errors,
-that other containers keep their info lines, that terminal colour codes are removed, and that a heartbeat carries only its host and cluster. Render the config, then run the tests:
+that other containers keep their info lines, that terminal colour codes are removed, and that a heartbeat carries only its host and cluster, and that Maintenance Admin's maintenance-window lines go to the audit store with allow-listed fields only (and no other container can forge one). Render the config, then run the tests:
 
 ```bash
 mkdir -p /tmp/vt && cp tests/vector/vector_test.yaml /tmp/vt/

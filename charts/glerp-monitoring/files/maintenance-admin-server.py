@@ -5,6 +5,8 @@ Create / list / delete maintenance windows.
 Each window writes a VictoriaMetrics metric, a Grafana annotation, and an
 AlertManager silence.  Deletion expires the silence, removes the VM samples,
 and permanently deletes the Grafana annotation (blue band removed from dashboards).
+Each create and delete also prints one JSON line (audit_log) that the cluster's log collector
+sends to the audit log store, kept a year: who scheduled or removed which window.
 """
 import base64
 import hmac
@@ -309,6 +311,19 @@ def create_annotation(site, start_ms, end_ms, description, silence_id="", user="
         "time":    start_ms,
         "timeEnd": end_ms,
     })
+
+
+def audit_log(action, user, **fields):
+    """One JSON line on stdout per window created or deleted. The cluster's log collector
+    (glerp-monitoring-agent's Vector) sends these lines to the audit log store, kept a year:
+    a record of who scheduled or removed which window, outside Grafana's database."""
+    ev = {"event": "maintenance-window", "action": action, "user": user or "", "cluster": CLUSTER}
+    ev.update(fields)
+    print(json.dumps(ev, separators=(",", ":"), ensure_ascii=False), flush=True)
+
+
+def _iso(ms):
+    return datetime.fromtimestamp(ms / 1000, tz=timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 def get_annotation(ann_id):
@@ -692,9 +707,20 @@ class Handler(BaseHTTPRequestHandler):
                     errors.append(f"AlertManager silence failed (HTTP {st}): {am_err}")
 
             # 3. Create Grafana annotation (carries silence ID in tags)
-            st, _ = create_annotation(site, start_ms, end_ms, description, silence_id, user)
+            st, ann_body = create_annotation(site, start_ms, end_ms, description, silence_id, user)
+            new_ann_id = None
             if st not in (200, 204):
                 errors.append(f"Grafana annotation failed (HTTP {st}) — check GRAFANA_TOKEN")
+            else:
+                try:
+                    new_ann_id = json.loads(ann_body).get("id")
+                except (ValueError, AttributeError):
+                    pass
+
+            audit_log("create", user, site=("all" if site == "__all__" else site),
+                      start=start_iso, end=end_iso, reason=description[:500],
+                      silence_id=silence_id, annotation_id=new_ann_id,
+                      result=("ok" if not errors else "partial"), errors=errors[:5])
 
             label = "all sites" if site == "__all__" else f"<strong>{html.escape(site)}</strong>"
             silence_note = f" · AlertManager silence created (ID: {silence_id})" if silence_id else ""
@@ -777,6 +803,11 @@ class Handler(BaseHTTPRequestHandler):
                 notices.append("Grafana annotation deleted (blue band removed from dashboards)")
             else:
                 errors.append(f"Could not delete Grafana annotation (HTTP {st}): {body[:120]}")
+
+            audit_log("delete", user, site=site, start=_iso(start_ms), end=_iso(end_ms),
+                      reason=delete_comment[:500], window_reason=str(ann.get("text", ""))[:500],
+                      silence_id=silence_id, annotation_id=ann_id,
+                      result=("ok" if not errors else "partial"), errors=errors[:5])
 
             ok_html = (
                 '<div class="msg ok">Window deleted successfully:<br>'

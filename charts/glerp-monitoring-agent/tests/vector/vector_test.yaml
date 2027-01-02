@@ -500,3 +500,57 @@ tests:
               assert_eq!(.host, "testnode")
               assert!(is_timestamp(.timestamp))
               assert!(!exists(.service))
+
+  - name: maintenance window line goes to the audit store with named fields only
+    inputs:
+      - insert_at: maint_shape
+        type: log
+        log_fields:
+          message: '{"event":"maintenance-window","action":"create","user":"staff-user","cluster":"dev","site":"glfam","start":"2027-01-05T02:00:00Z","end":"2027-01-05T03:00:00Z","reason":"MariaDB upgrade","silence_id":"s-1","annotation_id":42,"result":"ok","errors":[],"extra":"dropped"}'
+          kubernetes.pod_node_name: dev-pec-wn01
+          kubernetes.container_name: maintenance-admin
+          timestamp: "2027-01-05T01:00:00Z"
+    outputs:
+      - extract_from: maint_shape
+        conditions:
+          - type: vrl
+            source: |
+              assert_eq!(.log_source, "maintenance-window")
+              assert_eq!(.message, "create maintenance window glfam 2027-01-05T02:00:00Z..2027-01-05T03:00:00Z by staff-user - MariaDB upgrade")
+              assert_eq!(.user, "staff-user")
+              assert_eq!(.annotation_id, 42)
+              assert_eq!(.cluster, "dev")
+              assert_eq!(.host, "dev-pec-wn01")
+              assert!(!exists(.extra), "unnamed fields must be dropped")
+              assert!(!exists(.kubernetes))
+  - name: maintenance window line is kept out of the general pod logs
+    inputs:
+      - insert_at: k8s_system
+        type: log
+        log_fields:
+          message: '{"event":"maintenance-window","action":"delete","user":"u","site":"glfam"}'
+          kubernetes.pod_namespace: glerp-monitoring
+          kubernetes.container_name: maintenance-admin
+    no_outputs_from: [k8s_system]
+  - name: Maintenance Admin's other lines stay in the general pod logs
+    inputs:
+      - insert_at: k8s_system
+        type: log
+        log_fields:
+          message: "Traceback (most recent call last):"
+          kubernetes.pod_namespace: glerp-monitoring
+          kubernetes.container_name: maintenance-admin
+    outputs:
+      - extract_from: k8s_system
+        conditions:
+          - type: vrl
+            source: assert_eq!(.message, "Traceback (most recent call last):")
+  - name: a window-shaped line from another container is not taken as a window record
+    inputs:
+      - insert_at: maint_src
+        type: log
+        log_fields:
+          message: '{"event":"maintenance-window","action":"create","user":"forged"}'
+          kubernetes.pod_namespace: glerp-monitoring
+          kubernetes.container_name: karma
+    no_outputs_from: [maint_src]

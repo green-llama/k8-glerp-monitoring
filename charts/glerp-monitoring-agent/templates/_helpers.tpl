@@ -282,7 +282,7 @@ transforms:
       source: |
         ns = .kubernetes.pod_namespace
         c = .kubernetes.container_name
-        keep = includes({{ toJson $v.namespaces }}, ns) && !includes({{ toJson ($v.excludeContainers | default list) }}, c) && !(ns == "cattle-system" && c == "rancher-audit-log")
+        keep = includes({{ toJson $v.namespaces }}, ns) && !includes({{ toJson ($v.excludeContainers | default list) }}, c) && !(ns == "cattle-system" && c == "rancher-audit-log") && !(c == "maintenance-admin" && starts_with(string(.message) ?? "", "{\"event\":\"maintenance-window\""))
         if keep && includes({{ toJson ($v.warningsOnlyContainers | default list) }}, c) {
           # logrus, slog and logfmt (level=info), JSON ("level":"info"), klog (I1225 ...)
           keep = !match(string(.message) ?? "", r'(?i)^I\d{4} |\blevel="?(info|debug|trace)\b|"level"\s*:\s*"(info|debug|trace)"')
@@ -317,6 +317,31 @@ transforms:
       who = string(.user.name) ?? string(.user.username) ?? "?"
       what = string(.verb) ?? string(.method) ?? "?"
       .message = join([what, string(.requestURI) ?? "?", "by", who], " ")
+  # Maintenance Admin (glerp-monitoring) prints one JSON line per maintenance window created or
+  # deleted. Those lines go to the audit store, a record of who scheduled or removed which
+  # window outside Grafana's database; its other lines stay with the pod logs.
+  maint_src:
+    type: filter
+    inputs: [src_k8s]
+    condition: '.kubernetes.container_name == "maintenance-admin" && starts_with(string(.message) ?? "", "{\"event\":\"maintenance-window\"")'
+  maint_shape:
+    type: remap
+    inputs: [maint_src]
+    source: |
+      node = .kubernetes.pod_node_name
+      ts = .timestamp
+      ev, err = parse_json(.message)
+      if err != null || !is_object(ev) { abort }
+      . = {}
+      for_each(["action", "user", "site", "start", "end", "reason", "window_reason", "silence_id", "annotation_id", "result", "errors"]) -> |_i, k| {
+        val = get(ev, [k]) ?? null
+        if val != null { . = set!(., [k], val) }
+      }
+      .log_source = "maintenance-window"
+      .cluster = {{ .Values.cluster.name | quote }}
+      .host = node
+      .timestamp = ts
+      .message = join([string(.action) ?? "?", "maintenance window", string(.site) ?? "?", join([string(.start) ?? "?", string(.end) ?? "?"], ".."), "by", string(.user) ?? "?", "-", string(.reason) ?? ""], " ")
   {{- if $general }}
   k8s_shape:
     type: remap
@@ -442,7 +467,7 @@ sinks:
   {{- end }}
   to_audit:
     type: elasticsearch
-    inputs: [rancher_audit_shape{{ if $v.auditLog.enabled }}, audit_shape{{ end }}{{ if $v.journald.enabled }}, auth_shape{{ end }}{{ if $v.heartbeatSeconds }}, heartbeat_shape{{ end }}]
+    inputs: [rancher_audit_shape, maint_shape{{ if $v.auditLog.enabled }}, audit_shape{{ end }}{{ if $v.journald.enabled }}, auth_shape{{ end }}{{ if $v.heartbeatSeconds }}, heartbeat_shape{{ end }}]
     endpoints: [{{ printf "%s/insert/elasticsearch/" (trimSuffix "/" $audit) | quote }}]
     api_version: v8
     compression: gzip
